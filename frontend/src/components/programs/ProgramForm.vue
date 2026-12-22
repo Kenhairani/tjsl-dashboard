@@ -1,0 +1,493 @@
+<script setup>
+import { reactive, ref, computed, watch } from 'vue';
+
+const props = defineProps({
+  initialData: { type: Object, default: null },
+  isSubmitting: { type: Boolean, default: false },
+  submitLabel: { type: String, default: 'Simpan' },
+});
+
+const emit = defineEmits(['submit']);
+
+const form = reactive({
+  tahun: new Date().getFullYear(),
+  noSurat: '',
+  jenisProgram: '',
+  judulProgram: '',
+  unitPelaksana: '',
+  pilarPembangunan: '',
+  kegiatanUtama: '',
+  subKegiatanUtama: '',
+  satuanUkur: '',
+  jumlahOutput: '',
+  pmLakiLaki: '',
+  pmPerempuan: '',
+  lembagaPemohon: '',
+  bulanRealisasi: '',
+});
+
+const errors = reactive({});
+
+watch(
+  () => props.initialData,
+  (data) => {
+    if (!data) return;
+    Object.keys(form).forEach((key) => {
+      if (data[key] !== undefined && data[key] !== null) {
+        form[key] = data[key];
+      }
+    });
+  },
+  { immediate: true },
+);
+
+const steps = [
+  { key: 'dasar', label: 'Informasi Dasar' },
+  { key: 'kegiatan', label: 'Kegiatan' },
+  { key: 'manfaat', label: 'Penerima Manfaat' },
+  { key: 'konfirmasi', label: 'Konfirmasi' },
+];
+const currentStep = ref(0);
+
+function validateStep1() {
+  let ok = true;
+  if (!form.tahun || form.tahun < 2000 || form.tahun > 2100) {
+    errors.tahun = 'Tahun harus diisi dengan angka yang valid'; ok = false;
+  } else delete errors.tahun;
+
+  if (!form.jenisProgram?.trim()) {
+    errors.jenisProgram = 'Jenis program wajib diisi'; ok = false;
+  } else delete errors.jenisProgram;
+
+  if (!form.judulProgram?.trim()) {
+    errors.judulProgram = 'Judul program wajib diisi'; ok = false;
+  } else if (form.judulProgram.length > 500) {
+    errors.judulProgram = 'Judul program maksimal 500 karakter'; ok = false;
+  } else delete errors.judulProgram;
+
+  return ok;
+}
+
+function validateStep3() {
+  let ok = true;
+  if (form.pmLakiLaki !== '' && form.pmLakiLaki < 0) {
+    errors.pmLakiLaki = 'Tidak boleh negatif'; ok = false;
+  } else delete errors.pmLakiLaki;
+
+  if (form.pmPerempuan !== '' && form.pmPerempuan < 0) {
+    errors.pmPerempuan = 'Tidak boleh negatif'; ok = false;
+  } else delete errors.pmPerempuan;
+
+  return ok;
+}
+
+function goNext() {
+  if (currentStep.value === 0 && !validateStep1()) return;
+  if (currentStep.value === 2 && !validateStep3()) return;
+  if (currentStep.value < steps.length - 1) currentStep.value += 1;
+}
+
+function goBack() {
+  if (currentStep.value > 0) currentStep.value -= 1;
+}
+
+function goToStep(idx) {
+
+  if (idx < currentStep.value) currentStep.value = idx;
+}
+
+const summaryRows = computed(() => [
+  { label: 'Tahun', value: form.tahun },
+  { label: 'No Surat', value: form.noSurat || '-' },
+  { label: 'Jenis Program', value: form.jenisProgram },
+  { label: 'Judul Program', value: form.judulProgram },
+  { label: 'Unit Pelaksana', value: form.unitPelaksana || '-' },
+  { label: 'Lembaga Pemohon', value: form.lembagaPemohon || '-' },
+  { label: 'Pilar Pembangunan', value: form.pilarPembangunan || '-' },
+  { label: 'Kegiatan Utama', value: form.kegiatanUtama || '-' },
+  { label: 'Sub Kegiatan Utama', value: form.subKegiatanUtama || '-' },
+  { label: 'Satuan Ukur', value: form.satuanUkur || '-' },
+  { label: 'Jumlah Output', value: form.jumlahOutput || '-' },
+  { label: 'Bulan Realisasi', value: form.bulanRealisasi || '-' },
+  { label: 'PM Laki-laki', value: form.pmLakiLaki || '0' },
+  { label: 'PM Perempuan', value: form.pmPerempuan || '0' },
+]);
+
+function handleSubmit() {
+  if (!validateStep1() || !validateStep3()) {
+    currentStep.value = 0;
+    return;
+  }
+
+  const payload = { ...form };
+  ['jumlahOutput', 'pmLakiLaki', 'pmPerempuan'].forEach((key) => {
+    payload[key] = payload[key] === '' ? null : Number(payload[key]);
+  });
+  payload.tahun = Number(payload.tahun);
+
+  emit('submit', payload);
+}
+</script>
+
+<template>
+  <div class="program-wizard">
+    
+    <nav class="wizard-steps">
+      <button
+        v-for="(step, idx) in steps"
+        :key="step.key"
+        class="wizard-step"
+        :class="{ active: idx === currentStep, done: idx < currentStep }"
+        :disabled="idx > currentStep"
+        @click="goToStep(idx)"
+      >
+        <span class="step-circle">
+          <svg v-if="idx < currentStep" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="3"><path d="M20 6 9 17l-5-5" /></svg>
+          <template v-else>{{ idx + 1 }}</template>
+        </span>
+        <span class="step-name">{{ step.label }}</span>
+      </button>
+    </nav>
+
+    <form class="wizard-form" @submit.prevent="handleSubmit" novalidate>
+      
+      <div v-show="currentStep === 0" class="form-section">
+        <div class="form-grid">
+          <label class="field">
+            <span class="field-label">Tahun <span class="required">*</span></span>
+            <input v-model.number="form.tahun" type="number" :disabled="isSubmitting" />
+            <span v-if="errors.tahun" class="field-error">{{ errors.tahun }}</span>
+          </label>
+          <label class="field">
+            <span class="field-label">No Surat</span>
+            <input v-model="form.noSurat" type="text" :disabled="isSubmitting" placeholder="Opsional" />
+          </label>
+          <label class="field">
+            <span class="field-label">Jenis Program <span class="required">*</span></span>
+            <input v-model="form.jenisProgram" type="text" :disabled="isSubmitting" placeholder="mis. Pendidikan, Lingkungan, UMKM" />
+            <span v-if="errors.jenisProgram" class="field-error">{{ errors.jenisProgram }}</span>
+          </label>
+          <label class="field field--full">
+            <span class="field-label">Judul Program <span class="required">*</span></span>
+            <input v-model="form.judulProgram" type="text" :disabled="isSubmitting" />
+            <span v-if="errors.judulProgram" class="field-error">{{ errors.judulProgram }}</span>
+          </label>
+          <label class="field">
+            <span class="field-label">Unit Pelaksana</span>
+            <input v-model="form.unitPelaksana" type="text" :disabled="isSubmitting" placeholder="mis. UPT BTA" />
+          </label>
+          <label class="field">
+            <span class="field-label">Lembaga Pemohon</span>
+            <input v-model="form.lembagaPemohon" type="text" :disabled="isSubmitting" />
+          </label>
+        </div>
+      </div>
+
+      <div v-show="currentStep === 1" class="form-section">
+        <div class="form-grid">
+          <label class="field">
+            <span class="field-label">Pilar Pembangunan</span>
+            <input v-model="form.pilarPembangunan" type="text" :disabled="isSubmitting" />
+          </label>
+          <label class="field">
+            <span class="field-label">Kegiatan Utama</span>
+            <input v-model="form.kegiatanUtama" type="text" :disabled="isSubmitting" />
+          </label>
+          <label class="field">
+            <span class="field-label">Sub Kegiatan Utama</span>
+            <input v-model="form.subKegiatanUtama" type="text" :disabled="isSubmitting" />
+          </label>
+          <label class="field">
+            <span class="field-label">Satuan Ukur</span>
+            <input v-model="form.satuanUkur" type="text" :disabled="isSubmitting" placeholder="mis. Paket, Unit" />
+          </label>
+          <label class="field">
+            <span class="field-label">Jumlah Output</span>
+            <input v-model="form.jumlahOutput" type="number" :disabled="isSubmitting" />
+          </label>
+          <label class="field">
+            <span class="field-label">Bulan Realisasi</span>
+            <input v-model="form.bulanRealisasi" type="text" :disabled="isSubmitting" placeholder="mis. Juni" />
+          </label>
+        </div>
+      </div>
+
+      <div v-show="currentStep === 2" class="form-section">
+        <div class="form-grid">
+          <label class="field">
+            <span class="field-label">PM Laki-laki</span>
+            <input v-model="form.pmLakiLaki" type="number" min="0" :disabled="isSubmitting" />
+            <span v-if="errors.pmLakiLaki" class="field-error">{{ errors.pmLakiLaki }}</span>
+          </label>
+          <label class="field">
+            <span class="field-label">PM Perempuan</span>
+            <input v-model="form.pmPerempuan" type="number" min="0" :disabled="isSubmitting" />
+            <span v-if="errors.pmPerempuan" class="field-error">{{ errors.pmPerempuan }}</span>
+          </label>
+        </div>
+      </div>
+
+      <div v-show="currentStep === 3" class="form-section">
+        <p class="confirm-intro">Periksa kembali data di bawah sebelum menyimpan.</p>
+        <dl class="summary-list">
+          <div v-for="row in summaryRows" :key="row.label" class="summary-row">
+            <dt>{{ row.label }}</dt>
+            <dd>{{ row.value }}</dd>
+          </div>
+        </dl>
+      </div>
+
+      <p class="form-note">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" style="flex-shrink:0">
+          <circle cx="12" cy="12" r="10" /><path d="M12 16v-4M12 8h.01" />
+        </svg>
+        Data Pemohon, Proposal, Persetujuan, Permohonan, Evaluasi Dampak, dan Tanda Tangan
+        diisi terpisah lewat halaman Detail Program setelah program ini disimpan.
+      </p>
+
+      <div class="wizard-actions">
+        <button type="button" class="btn-secondary" :disabled="currentStep === 0 || isSubmitting" @click="goBack">
+          ← Kembali
+        </button>
+        <button v-if="currentStep < steps.length - 1" type="button" class="btn-primary" @click="goNext">
+          Lanjut →
+        </button>
+        <button v-else type="submit" class="btn-primary" :disabled="isSubmitting">
+          {{ isSubmitting ? 'Menyimpan...' : submitLabel }}
+        </button>
+      </div>
+    </form>
+  </div>
+</template>
+
+<style scoped>
+.program-wizard {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.wizard-steps {
+  display: flex;
+  gap: var(--space-2);
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-3);
+  overflow-x: auto;
+}
+
+.wizard-step {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  background: none;
+  border: none;
+  border-radius: var(--radius-md);
+  white-space: nowrap;
+}
+
+.wizard-step:not(:disabled):hover {
+  background: var(--color-surface-muted);
+}
+
+.wizard-step:disabled {
+  cursor: default;
+}
+
+.step-circle {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 2px solid var(--color-ink-300);
+  color: var(--color-ink-500);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: var(--text-xs);
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.wizard-step.active .step-circle {
+  border-color: var(--color-primary-600);
+  color: var(--color-primary-700);
+}
+
+.wizard-step.done .step-circle {
+  background: var(--color-success-600);
+  border-color: var(--color-success-600);
+}
+
+.step-name {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink-500);
+}
+
+.wizard-step.active .step-name {
+  color: var(--color-primary-900);
+}
+
+.wizard-step.done .step-name {
+  color: var(--color-ink-700);
+}
+
+.wizard-form {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.form-section {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-lg);
+  padding: var(--space-6);
+  background: var(--color-surface);
+}
+
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--space-4) var(--space-5);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+  min-width: 0;
+}
+
+.field--full {
+  grid-column: 1 / -1;
+}
+
+.field-label {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--color-ink-700);
+}
+
+.required {
+  color: var(--color-danger-600);
+}
+
+.field input {
+  width: 100%;
+  padding: var(--space-3) var(--space-4);
+  border: 1.5px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-family: var(--font-body);
+  background: var(--color-surface-muted);
+}
+
+.field input:focus {
+  border-color: var(--color-primary-500);
+  outline: none;
+  background: var(--color-surface);
+  box-shadow: 0 0 0 3px var(--color-primary-100);
+}
+
+.field input:disabled {
+  opacity: 0.6;
+}
+
+.field-error {
+  font-size: var(--text-xs);
+  color: var(--color-danger-600);
+}
+
+.confirm-intro {
+  font-size: var(--text-sm);
+  color: var(--color-ink-500);
+  margin: 0 0 var(--space-4);
+}
+
+.summary-list {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: var(--space-4) var(--space-6);
+}
+
+.summary-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-bottom: var(--space-3);
+  border-bottom: 1px solid var(--color-surface-muted);
+}
+
+.summary-row dt {
+  font-size: var(--text-xs);
+  color: var(--color-ink-500);
+  font-weight: 600;
+}
+
+.summary-row dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-900);
+}
+
+.form-note {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--space-3);
+  font-size: var(--text-sm);
+  color: var(--color-primary-900);
+  background: var(--color-primary-50);
+  border: 1px solid var(--color-primary-100);
+  padding: var(--space-4) var(--space-5);
+  border-radius: var(--radius-md);
+  margin: 0;
+  line-height: 1.5;
+}
+
+.wizard-actions {
+  display: flex;
+  justify-content: space-between;
+}
+
+.btn-primary {
+  padding: var(--space-3) var(--space-6);
+  background: var(--color-primary-700);
+  color: white;
+  border: none;
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-primary-800);
+}
+
+.btn-primary:disabled {
+  background: var(--color-ink-300);
+  cursor: not-allowed;
+}
+
+.btn-secondary {
+  padding: var(--space-3) var(--space-6);
+  background: var(--color-surface);
+  color: var(--color-ink-700);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  border-color: var(--color-ink-300);
+  background: var(--color-surface-muted);
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+</style>

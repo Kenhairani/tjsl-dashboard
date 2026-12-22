@@ -1,0 +1,59 @@
+
+:root{--ui-navy:#0E5F48;--ui-green:#2CB67D;--ui-green-dark:#149267;--ui-yellow:#F5C84B;--ui-text:#16202B;--ui-muted:#6B7785;--ui-line:#DCEBE3;--ui-surface:#fff}
+body{background:var(--color-page-bg);}
+
+.page{max-width:1480px;margin:0 auto;width:100%;}
+.table-card,.filter-card,.result-card,.log-card,.change-password-form{border:1px solid var(--ui-line);box-shadow:0 8px 28px rgba(15,48,80,.055);border-radius:14px;background:#fff;}
+.page-header{margin-bottom:2px;}
+.page-header h2{color:var(--ui-navy);font-weight:800;letter-spacing:-.025em;}
+.page-subtitle{color:#7a899b;}
+.btn-primary{background:linear-gradient(135deg,#4CC58E,#22A878);box-shadow:0 7px 18px rgba(44,182,125,.18);border-radius:9px;}
+.btn-primary:hover{filter:brightness(.98);transform:translateY(-1px);}
+.btn-secondary{border-radius:9px!important;}
+.table-toolbar{padding-bottom:2px;}
+.search-box,.filter-input{background:#F8FCFA!important;border-color:#D8EAE1!important;border-radius:9px!important;}
+.search-box:focus-within{border-color:#7ACCA5!important;background:#fff!important;box-shadow:0 0 0 3px rgba(44,182,125,.10);}
+table thead th{background:#F2F8F5;}
+table tbody tr{transition:background .15s ease;}
+table tbody tr:hover{background:#F2FAF6!important;}
+.overlay{backdrop-filter:blur(4px);background:rgba(7,29,52,.42)!important;}
+.modal{border-radius:16px!important;border:1px solid #e0e7ef!important;box-shadow:0 24px 70px rgba(8,35,60,.2)!important;}
+.field input,.field select,.field textarea{border-color:#d8e2ec!important;border-radius:9px!important;background:#fbfcfe!important;}
+.field input:focus,.field select:focus,.field textarea:focus{border-color:#7ACCA5!important;box-shadow:0 0 0 3px rgba(44,182,125,.10)!important;background:#fff!important;}
+.state-text{border-radius:9px;}
+.link-btn{border-radius:7px;}
+.badge,.role-badge,.year-badge,.periode-badge{font-weight:700;}
+
+.program-card,.monitoring-card,.log-row{border-color:#e2e9f1!important;box-shadow:0 5px 18px rgba(19,55,91,.045)!important;border-radius:12px!important;}
+.program-card:hover,.monitoring-card:hover{box-shadow:0 9px 24px rgba(19,55,91,.08)!important;transform:translateY(-1px);}
+
+.layout, .main-area { background: #F5FAF7 !important; }
+.sidebar {
+  color: #165B46 !important;
+  background: linear-gradient(180deg, #F0FAF4 0%, #E6F6ED 100%) !important;
+  border-right: 1px solid #D5EBDD !important;
+}
+.sidebar-brand { border-bottom-color: #D5EBDD !important; }
+.brand-text strong { color: #2CB67D !important; }
+.brand-text b { color: #0E5F48 !important; }
+.brand-text span { color: #6F9686 !important; }
+.menu-title { color: #78A091 !important; }
+.nav-item { color: #3F725F !important; }
+.nav-item:hover { color: #0E5F48 !important; background: #DFF3E8 !important; }
+.nav-item.active { color: #0E6E50 !important; background: #D4F0E1 !important; box-shadow: inset 3px 0 0 #2CB67D !important; }
+.sidebar-user { background: rgba(44,182,125,.08) !important; border-color: #CFE9DC !important; }
+.sidebar-user-info strong { color: #165B46 !important; }
+.sidebar-user-info span { color: #78A091 !important; }
+.sidebar-more, .collapse-button { color: #5B8A79 !important; }
+.sidebar-more:hover, .collapse-button:hover { color: #0E5F48 !important; background: #DFF3E8 !important; }
+.sidebar-footer { border-top-color: #D5EBDD !important; }
+.header-bar { border-bottom-color: #DCEBE3 !important; }
+.page-header h2, .page-header h1 { color: #0E5F48 !important; }
+.search-box, .filter-input { background: #F8FCFA !important; border-color: #D8EAE1 !important; }
+.search-box:focus-within { border-color: #7ACCA5 !important; box-shadow: 0 0 0 3px rgba(44,182,125,.10) !important; }
+.btn-primary { background: linear-gradient(135deg,#4CC58E,#22A878) !important; box-shadow: 0 7px 18px rgba(44,182,125,.16) !important; }
+.btn-primary:hover { background: linear-gradient(135deg,#3DBB82,#1D9D6D) !important; }
+table thead th { background: #F2F8F5 !important; }
+table tbody tr:hover { background: #F2FAF6 !important; }
+.overlay { background: rgba(17,65,48,.40) !important; }
+.modal, .dialog, .add-modal, .monitoring-modal { border-color: #DCEBE3 !important; }

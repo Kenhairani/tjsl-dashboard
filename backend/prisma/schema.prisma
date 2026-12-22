@@ -1,0 +1,220 @@
+
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id                  Int       @id @default(autoincrement())
+  name                String
+  email               String    @unique
+  passwordHash        String    @map("password_hash")
+  role                String    @default("USER")
+  isActive            Boolean   @default(true) @map("is_active")
+  mustChangePassword  Boolean   @default(true) @map("must_change_password")
+  failedLoginAttempts Int       @default(0) @map("failed_login_attempts")
+  lockedUntil         DateTime? @map("locked_until")
+  passwordChangedAt   DateTime? @map("password_changed_at")
+  createdAt           DateTime  @default(now()) @map("created_at")
+  updatedAt           DateTime  @updatedAt @map("updated_at")
+
+  programsCreated Program[]    @relation("ProgramCreatedBy")
+  documentsUploaded Document[] @relation("DocumentUploadedBy")
+  monitoringsHandled Monitoring[] @relation("MonitoringPetugas")
+  auditLogs       AuditLog[]
+
+  @@map("users")
+}
+
+model Program {
+  id                Int      @id @default(autoincrement())
+  tahun             Int
+  noSurat           String?  @map("no_surat")
+  jenisProgram      String   @map("jenis_program")
+  judulProgram      String   @map("judul_program")
+  statusProgram     String   @default("BELUM LENGKAP") @map("status_program")
+  statusPengajuan   String   @default("BELUM ADA PROGRES") @map("status_pengajuan")
+  isArchived        Boolean  @default(false) @map("is_archived")
+  unitPelaksana     String?  @map("unit_pelaksana")
+  pilarPembangunan  String?  @map("pilar_pembangunan")
+  kegiatanUtama     String?  @map("kegiatan_utama")
+  subKegiatanUtama  String?  @map("sub_kegiatan_utama")
+  satuanUkur        String?  @map("satuan_ukur")
+  jumlahOutput      Int?     @map("jumlah_output")
+  pmLakiLaki        Int?     @map("pm_laki_laki")
+  pmPerempuan       Int?     @map("pm_perempuan")
+  lembagaPemohon    String?  @map("lembaga_pemohon")
+  bulanRealisasi    String?  @map("bulan_realisasi")
+
+  createdById Int?     @map("created_by")
+  createdBy   User?    @relation("ProgramCreatedBy", fields: [createdById], references: [id])
+  createdAt   DateTime @default(now()) @map("created_at")
+  updatedAt   DateTime @updatedAt @map("updated_at")
+
+  documentTypes     DocumentType[]
+  applicant         Applicant?
+  proposal          ProgramProposal?
+  request           ProgramRequest?
+  impactEvaluation  ImpactEvaluation?
+  signature         ProgramSignature?
+  documents         Document[]
+  monitorings       Monitoring[]
+
+  @@map("programs")
+}
+
+model Applicant {
+  id               Int    @id @default(autoincrement())
+  programId        Int    @unique @map("program_id")
+  program          Program @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  namaPemohon      String? @map("nama_pemohon")
+  alamat           String?
+  npwp             String?
+  telepon          String?
+  penanggungJawab  String? @map("penanggung_jawab")
+  nik              String?
+  jabatanPj        String? @map("jabatan_pj")
+
+  @@map("applicants")
+}
+
+model ProgramProposal {
+  id                    Int      @id @default(autoincrement())
+  programId             Int      @unique @map("program_id")
+  program               Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  nomorProposal         String?  @map("nomor_proposal")
+  tanggalProposal       DateTime? @map("tanggal_proposal")
+  asalProposal          String?  @map("asal_proposal")
+  tanggalPersetujuan    DateTime? @map("tanggal_persetujuan")
+  catatanTambahan       String?  @map("catatan_tambahan")
+  catatanTindakLanjut   String?  @map("catatan_tindak_lanjut")
+  nominalBantuan        Float?   @map("nominal_bantuan")
+  nomorPersetujuan      String?  @map("nomor_persetujuan")
+  tahunPersetujuan      Int?     @map("tahun_persetujuan")
+
+  @@map("program_proposals")
+}
+
+model ProgramRequest {
+  id                    Int      @id @default(autoincrement())
+  programId             Int      @unique @map("program_id")
+  program               Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  jumlahUsulanBantuan   Float?   @map("jumlah_usulan_bantuan")
+  uraianPermohonan      String?  @map("uraian_permohonan")
+  jenisProgramDetail    String?  @map("jenis_program_detail")
+  disposisiReferensi    String?  @map("disposisi_referensi")
+  jumlahBantuan         Float?   @map("jumlah_bantuan")
+  termin1               Float?   @map("termin_1")
+
+  @@map("program_requests")
+}
+
+model ImpactEvaluation {
+  id                    Int      @id @default(autoincrement())
+  programId             Int      @unique @map("program_id")
+  program               Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  programInduk          String?  @map("program_induk")
+  sasaranSdgs           String?  @map("sasaran_sdgs")
+  manfaatBeneficiaries  String?  @map("manfaat_beneficiaries")
+  manfaatPlnTpb         String?  @map("manfaat_pln_tpb")
+
+  @@map("impact_evaluations")
+}
+
+model ProgramSignature {
+  id            Int      @id @default(autoincrement())
+  programId     Int      @unique @map("program_id")
+  program       Program  @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  jabatanTtd    String?  @map("jabatan_ttd")
+  namaTtd       String?  @map("nama_ttd")
+  kotaTtd       String?  @map("kota_ttd")
+  tanggalTtd    DateTime? @map("tanggal_ttd")
+
+  @@map("program_signatures")
+}
+
+model DocumentType {
+  id          Int      @id @default(autoincrement())
+  kategori    String   
+  namaDokumen String   @map("nama_dokumen")
+  urutan      Int
+  isRequired  Boolean  @default(true) @map("is_required")
+
+  programId   Int?    @map("program_id")
+  program     Program? @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  documents   Document[]
+
+  @@map("document_types")
+}
+
+model Document {
+  id             Int             @id @default(autoincrement())
+  programId      Int             @map("program_id")
+  program        Program         @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  documentTypeId Int             @map("document_type_id")
+  documentType   DocumentType    @relation(fields: [documentTypeId], references: [id])
+
+  status         String          @default("BELUM_ADA")
+  sourceType     String?         @map("source_type")
+  filePath       String?         @map("file_path")
+  externalUrl    String?         @map("external_url")
+
+  uploadedAt     DateTime?       @map("uploaded_at")
+  uploadedById   Int?            @map("uploaded_by")
+  uploadedBy     User?           @relation("DocumentUploadedBy", fields: [uploadedById], references: [id])
+
+  createdAt      DateTime        @default(now()) @map("created_at")
+  updatedAt      DateTime        @updatedAt @map("updated_at")
+
+  @@unique([programId, documentTypeId])
+  @@map("documents")
+}
+
+model Monitoring {
+  id                  Int               @id @default(autoincrement())
+  programId           Int               @map("program_id")
+  program             Program           @relation(fields: [programId], references: [id], onDelete: Cascade)
+
+  periode             String            @default("TAHUN_INI")
+  tanggalMonitoring    DateTime?        @map("tanggal_monitoring")
+
+  petugasId           Int?              @map("petugas_id")
+  petugas              User?            @relation("MonitoringPetugas", fields: [petugasId], references: [id])
+
+  hasilMonitoring      String?          @map("hasil_monitoring")
+  catatan              String?
+  tindakLanjut         String?          @map("tindak_lanjut")
+  dokumenPendukung     String?          @map("dokumen_pendukung")
+
+  createdAt            DateTime         @default(now()) @map("created_at")
+  updatedAt            DateTime         @updatedAt @map("updated_at")
+
+  @@map("monitorings")
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  userId    Int?     @map("user_id")
+  user      User?    @relation(fields: [userId], references: [id])
+
+  action    String   
+  entity    String   
+  entityId  Int?     @map("entity_id")
+  detail    String?
+
+  createdAt DateTime @default(now()) @map("created_at")
+
+  @@map("audit_logs")
+}
