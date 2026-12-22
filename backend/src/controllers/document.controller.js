@@ -34,6 +34,24 @@ const ALLOWED_DOCUMENT_CATEGORIES = [
   'MONITORING_TAHUN_BERIKUTNYA',
 ];
 
+const PUBLICATION_GROUPS = {
+  DOKUMENTASI: [
+    'DOKUMENTASI SURVEY',
+    'DOKUMENTASI PELAKSANAAN',
+    'DOKUMENTASI CEREMONY',
+    'DOKUMENTASI MONITORING',
+    'DOKUMENTASI MONITORING TAHUN BERIKUTNYA',
+  ],
+  PUBLIKASI: ['PUBLIKASI', 'NARASI'],
+  TESTIMONI: ['TESTIMONI'],
+};
+
+const ALL_PUBLICATION_DOC_NAMES = [
+  ...PUBLICATION_GROUPS.DOKUMENTASI,
+  ...PUBLICATION_GROUPS.PUBLIKASI,
+  ...PUBLICATION_GROUPS.TESTIMONI,
+];
+
 const createDocumentType = asyncHandler(async (req, res) => {
   const programId = Number(req.body.programId);
   const kategori = String(req.body.kategori || '').trim().toUpperCase();
@@ -198,6 +216,143 @@ const getProgramDocuments = asyncHandler(async (req, res) => {
       totalTersedia: documents.filter((d) => d.status === 'TERSEDIA').length,
     },
   });
+});
+
+const getPublications = asyncHandler(async (req, res) => {
+  const {
+    search,
+    tahun,
+    grup,
+    sourceType,
+    includeArchived,
+    page = 1,
+    limit = 12,
+  } = req.query;
+
+  const pageNum = Math.max(parseInt(page, 10) || 1, 1);
+  const limitNum = Math.min(Math.max(parseInt(limit, 10) || 12, 1), 100);
+
+  const normalizedGroup = String(grup || '').trim().toUpperCase();
+  const targetDocNames = PUBLICATION_GROUPS[normalizedGroup] || ALL_PUBLICATION_DOC_NAMES;
+
+  const programWhere = {};
+  if (includeArchived !== 'true') {
+    programWhere.isArchived = false;
+  }
+
+  if (tahun) {
+    const tahunNum = parseInt(tahun, 10);
+    if (!Number.isInteger(tahunNum)) {
+      return sendError(res, 400, 'Filter tahun harus berupa angka');
+    }
+    programWhere.tahun = tahunNum;
+  }
+
+  if (search && String(search).trim()) {
+    const keyword = String(search).trim();
+    programWhere.OR = [
+      { judulProgram: { contains: keyword } },
+      { lembagaPemohon: { contains: keyword } },
+      { unitPelaksana: { contains: keyword } },
+      { noSurat: { contains: keyword } },
+    ];
+  }
+
+  const where = {
+    status: 'TERSEDIA',
+    documentType: {
+      namaDokumen: { in: targetDocNames },
+    },
+    program: programWhere,
+  };
+
+  if (sourceType === 'FILE' || sourceType === 'LINK') {
+    where.sourceType = sourceType;
+  }
+
+  const baseSummaryWhere = {
+    status: 'TERSEDIA',
+    documentType: { namaDokumen: { in: ALL_PUBLICATION_DOC_NAMES } },
+    program: includeArchived === 'true' ? {} : { isArchived: false },
+  };
+
+  const [total, items, allAvailableForSummary, publicationDocTypes] = await Promise.all([
+    prisma.document.count({ where }),
+    prisma.document.findMany({
+      where,
+      skip: (pageNum - 1) * limitNum,
+      take: limitNum,
+      orderBy: [{ uploadedAt: 'desc' }, { updatedAt: 'desc' }],
+      include: {
+        documentType: {
+          select: { id: true, kategori: true, namaDokumen: true, urutan: true },
+        },
+        program: {
+          select: {
+            id: true,
+            tahun: true,
+            judulProgram: true,
+            jenisProgram: true,
+            unitPelaksana: true,
+            lembagaPemohon: true,
+            isArchived: true,
+          },
+        },
+        uploadedBy: {
+          select: { id: true, name: true },
+        },
+      },
+    }),
+    prisma.document.findMany({
+      where: baseSummaryWhere,
+      select: {
+        documentType: { select: { namaDokumen: true } },
+        program: { select: { tahun: true } },
+      },
+    }),
+    prisma.documentType.findMany({
+      where: {
+        programId: null,
+        namaDokumen: { in: ALL_PUBLICATION_DOC_NAMES },
+      },
+      orderBy: { urutan: 'asc' },
+      select: { id: true, kategori: true, namaDokumen: true, urutan: true },
+    }),
+  ]);
+
+  const availableYears = [...new Set(allAvailableForSummary.map((d) => d.program.tahun))]
+    .sort((a, b) => b - a);
+
+  const ringkasan = {
+    totalSemua: allAvailableForSummary.length,
+    totalDokumentasi: allAvailableForSummary.filter((d) =>
+      PUBLICATION_GROUPS.DOKUMENTASI.includes(d.documentType.namaDokumen)
+    ).length,
+    totalPublikasi: allAvailableForSummary.filter((d) =>
+      PUBLICATION_GROUPS.PUBLIKASI.includes(d.documentType.namaDokumen)
+    ).length,
+    totalTestimoni: allAvailableForSummary.filter((d) =>
+      PUBLICATION_GROUPS.TESTIMONI.includes(d.documentType.namaDokumen)
+    ).length,
+  };
+
+  return success(
+    res,
+    200,
+    'Daftar publikasi & dokumentasi berhasil diambil',
+    {
+      items,
+      ringkasan,
+      availableYears,
+      documentTypes: publicationDocTypes,
+    },
+    {
+      page: pageNum,
+      limit: limitNum,
+      total,
+      totalPages: Math.ceil(total / limitNum),
+    }
+  );
 });
 
 const findDocumentForProgram = async (programId, documentTypeId) => prisma.document.findUnique({
@@ -379,6 +534,7 @@ module.exports = {
   deleteDocumentType,
   getDocumentFile,
   getProgramDocuments,
+  getPublications,
   uploadDocumentFile,
   uploadDocumentLink,
   updateDocument,
