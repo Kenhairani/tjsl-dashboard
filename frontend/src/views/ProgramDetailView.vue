@@ -14,6 +14,7 @@ import TabTandaTangan from '../components/programs/tabs/TabTandaTangan.vue';
 import TabDokumen from '../components/programs/tabs/TabDokumen.vue';
 
 const route = useRoute();
+const isFromPublications = computed(() => route.query.from === 'publications');
 const authStore = useAuthStore();
 
 const program = ref(null);
@@ -47,7 +48,6 @@ const stages = computed(() => {
   if (!program.value) return [];
 
   const p = program.value;
-
   const docs = p.documents || [];
 
   const totalDocs = docs.length;
@@ -234,7 +234,6 @@ function setInitialStage() {
 }
 
 function selectStage(stage) {
-
   activeStage.value = stage.key;
 }
 
@@ -295,7 +294,6 @@ onMounted(() => {
 
 <template>
   <div class="page">
-
     <p
       v-if="isLoading"
       class="state-text"
@@ -320,7 +318,6 @@ onMounted(() => {
           cy="12"
           r="10"
         />
-
         <path d="M12 8v5M12 16h.01" />
       </svg>
 
@@ -340,21 +337,16 @@ onMounted(() => {
       </button>
     </div>
 
-    <template
-      v-else-if="program"
-    >
-
+    <template v-else-if="program">
       <header class="page-header">
-
         <router-link
-          to="/programs"
+          :to="isFromPublications ? '/publications' : '/programs'"
           class="breadcrumb"
         >
-          ← Kembali ke Program TJSL
+          {{ isFromPublications ? '← Kembali ke Publikasi & Dokumentasi' : '← Kembali ke Program TJSL' }}
         </router-link>
 
         <div class="header-row">
-
           <h1>
             {{ program.judulProgram }}
           </h1>
@@ -362,7 +354,6 @@ onMounted(() => {
           <StatusBadge
             :status="program.statusProgram"
           />
-
         </div>
 
         <p class="header-meta">
@@ -372,11 +363,9 @@ onMounted(() => {
           ·
           {{ program.unitPelaksana || '-' }}
         </p>
-
       </header>
 
       <div class="progress-summary">
-
         <div class="progress-track">
           <div
             class="progress-fill"
@@ -393,13 +382,10 @@ onMounted(() => {
           tahap selesai
           ({{ progressPercent }}%)
         </span>
-
       </div>
 
       <div class="workflow-layout">
-
         <nav class="stepper">
-
           <button
             v-for="(stage, idx) in stages"
             :key="stage.key"
@@ -414,9 +400,7 @@ onMounted(() => {
             ]"
             @click="selectStage(stage)"
           >
-
             <span class="step-icon">
-
               <svg
                 v-if="stage.status === 'done'"
                 width="16"
@@ -445,11 +429,9 @@ onMounted(() => {
                 v-else
                 class="dot"
               ></span>
-
             </span>
 
             <span class="step-body">
-
               <span class="step-label">
                 {{ idx + 1 }}.
                 {{ stage.label }}
@@ -458,17 +440,12 @@ onMounted(() => {
               <span class="step-meta">
                 {{ stage.meta }}
               </span>
-
             </span>
-
           </button>
-
         </nav>
 
         <section class="stage-panel">
-
           <div class="stage-panel-header">
-
             <h3>
               {{ activeStageData?.label }}
             </h3>
@@ -477,29 +454,16 @@ onMounted(() => {
               class="stage-status-badge"
               :class="`status-${activeStageData?.status}`"
             >
-
-              <template
-                v-if="
-                  activeStageData?.status === 'done'
-                "
-              >
+              <template v-if="activeStageData?.status === 'done'">
                 Lengkap
               </template>
-
-              <template
-                v-else-if="
-                  activeStageData?.status === 'warning'
-                "
-              >
+              <template v-else-if="activeStageData?.status === 'warning'">
                 Sebagian Lengkap
               </template>
-
               <template v-else>
                 Belum Diisi
               </template>
-
             </span>
-
           </div>
 
           <component
@@ -508,13 +472,9 @@ onMounted(() => {
             :is-admin="authStore.isAdmin"
             @saved="handleStageSaved"
           />
-
         </section>
-
       </div>
-
     </template>
-
   </div>
 </template>
 

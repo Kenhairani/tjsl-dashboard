@@ -14,6 +14,7 @@ import MonitoringView from '../views/MonitoringView.vue';
 import ReportView from '../views/ReportView.vue';
 import UserManagementView from '../views/UserManagementView.vue';
 import AuditLogView from '../views/AuditLogView.vue';
+import PublicationView from '../views/PublicationView.vue';
 import NotFoundView from '../views/NotFoundView.vue';
 
 const routes = [
@@ -107,6 +108,12 @@ const routes = [
         name: 'audit-log',
         component: AuditLogView,
         meta: { adminOnly: true },
+      },
+
+     {
+        path: 'publications',
+        name: 'publications',
+        component: PublicationView,
       },
     ],
   },

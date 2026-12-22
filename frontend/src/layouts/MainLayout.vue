@@ -45,6 +45,11 @@ const menuItems = computed(() => {
       icon: 'report'
     },
     {
+      label: 'Publikasi & Dokumentasi',
+      path: '/publications',
+      icon: 'publication'
+    },
+    {
       label: 'Manajemen Pengguna',
       path: '/users',
       icon: 'users',
@@ -136,68 +141,45 @@ function handleChangePassword() {
 </script>
 
 <template>
-
   <div
     class="layout"
     :class="{
       'sidebar-is-collapsed': isCollapsed
     }"
   >
-
     <aside class="sidebar">
-
       <div class="sidebar-brand">
-
         <div
           v-if="!isCollapsed"
           class="brand-content"
         >
-
           <div class="brand-logo-box">
-
             <img
               src="/pln-peduli-logo.png"
               alt="PLN Peduli"
               class="brand-logo"
             />
-
           </div>
 
           <div class="brand-text">
-
-            <strong>
-              TJSL
-            </strong>
-
-            <b>
-              DASHBOARD
-            </b>
-
-            <span>
-              Monitoring Program
-            </span>
-
+            <strong>TJSL</strong>
+            <b>DASHBOARD</b>
+            <span>Monitoring Program</span>
           </div>
-
         </div>
 
         <div
           v-else
           class="brand-collapsed"
         >
-
           <div class="brand-logo-box">
-
             <img
               src="/pln-peduli-logo.png"
               alt="PLN Peduli"
               class="brand-logo"
             />
-
           </div>
-
         </div>
-
       </div>
 
       <div
@@ -208,7 +190,6 @@ function handleChangePassword() {
       </div>
 
       <nav class="sidebar-nav">
-
         <router-link
           v-for="item in menuItems"
           :key="item.path"
@@ -217,22 +198,14 @@ function handleChangePassword() {
           :class="{
             active:
               route.path === item.path ||
-              route.path.startsWith(
-                `${item.path}/`
-              )
+              route.path.startsWith(`${item.path}/`)
           }"
-          :title="
-            isCollapsed
-              ? item.label
-              : ''
-          "
+          :title="isCollapsed ? item.label : ''"
         >
-
           <span
             v-if="item.icon === 'dashboard'"
             class="nav-icon"
           >
-
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -241,48 +214,17 @@ function handleChangePassword() {
               stroke-linecap="round"
               stroke-linejoin="round"
             >
-
-              <rect
-                x="4"
-                y="4"
-                width="6"
-                height="6"
-                rx="1"
-              />
-
-              <rect
-                x="14"
-                y="4"
-                width="6"
-                height="6"
-                rx="1"
-              />
-
-              <rect
-                x="4"
-                y="14"
-                width="6"
-                height="6"
-                rx="1"
-              />
-
-              <rect
-                x="14"
-                y="14"
-                width="6"
-                height="6"
-                rx="1"
-              />
-
+              <rect x="4" y="4" width="6" height="6" rx="1" />
+              <rect x="14" y="4" width="6" height="6" rx="1" />
+              <rect x="4" y="14" width="6" height="6" rx="1" />
+              <rect x="14" y="14" width="6" height="6" rx="1" />
             </svg>
-
           </span>
 
           <span
             v-else-if="item.icon === 'program'"
             class="nav-icon"
           >
-
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -291,30 +233,17 @@ function handleChangePassword() {
               stroke-linecap="round"
               stroke-linejoin="round"
             >
-
-              <rect
-                x="5"
-                y="3"
-                width="14"
-                height="18"
-                rx="2"
-              />
-
+              <rect x="5" y="3" width="14" height="18" rx="2" />
               <path d="M8 8h8" />
-
               <path d="M8 12h8" />
-
               <path d="M8 16h5" />
-
             </svg>
-
           </span>
 
           <span
             v-else-if="item.icon === 'monitoring'"
             class="nav-icon"
           >
-
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -323,27 +252,14 @@ function handleChangePassword() {
               stroke-linecap="round"
               stroke-linejoin="round"
             >
-
-              <path
-                d="
-                  M3 12
-                  h4
-                  l3 7
-                  4-14
-                  3 7
-                  h4
-                "
-              />
-
+              <path d="M3 12h4l3 7 4-14 3 7h4" />
             </svg>
-
           </span>
 
           <span
             v-else-if="item.icon === 'report'"
             class="nav-icon"
           >
-
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -352,22 +268,34 @@ function handleChangePassword() {
               stroke-linecap="round"
               stroke-linejoin="round"
             >
-
               <path d="M7 20V10" />
-
               <path d="M12 20V4" />
-
               <path d="M17 20v-7" />
-
             </svg>
+          </span>
 
+          <span
+            v-else-if="item.icon === 'publication'"
+            class="nav-icon"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="1.8"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <rect x="3" y="5" width="18" height="14" rx="2" />
+              <circle cx="8.5" cy="10" r="1.5" />
+              <path d="M21 15l-5-5L5 19" />
+            </svg>
           </span>
 
           <span
             v-else-if="item.icon === 'users'"
             class="nav-icon"
           >
-
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -376,43 +304,17 @@ function handleChangePassword() {
               stroke-linecap="round"
               stroke-linejoin="round"
             >
-
-              <circle
-                cx="9"
-                cy="8"
-                r="3"
-              />
-
-              <path
-                d="
-                  M3 20
-                  a6 6 0 0 1 12 0
-                "
-              />
-
-              <path
-                d="
-                  M16 5
-                  a3 3 0 0 1 0 6
-                "
-              />
-
-              <path
-                d="
-                  M18 14
-                  a4 4 0 0 1 3 4
-                "
-              />
-
+              <circle cx="9" cy="8" r="3" />
+              <path d="M3 20a6 6 0 0 1 12 0" />
+              <path d="M16 5a3 3 0 0 1 0 6" />
+              <path d="M18 14a4 4 0 0 1 3 4" />
             </svg>
-
           </span>
 
           <span
             v-else-if="item.icon === 'audit'"
             class="nav-icon"
           >
-
             <svg
               viewBox="0 0 24 24"
               fill="none"
@@ -421,17 +323,9 @@ function handleChangePassword() {
               stroke-linecap="round"
               stroke-linejoin="round"
             >
-
-              <circle
-                cx="12"
-                cy="12"
-                r="8"
-              />
-
+              <circle cx="12" cy="12" r="8" />
               <path d="M12 8v4l3 2" />
-
             </svg>
-
           </span>
 
           <span
@@ -440,61 +334,38 @@ function handleChangePassword() {
           >
             {{ item.label }}
           </span>
-
         </router-link>
-
       </nav>
 
       <div
-        v-if="
-          authStore.user &&
-          !isCollapsed
-        "
+        v-if="authStore.user && !isCollapsed"
         class="sidebar-user"
       >
-
         <div class="sidebar-user-avatar">
           {{ getInitials(userName) }}
         </div>
 
         <div class="sidebar-user-info">
-
-          <strong>
-            {{ userName }}
-          </strong>
-
-          <span>
-            {{ userEmail }}
-          </span>
-
+          <strong>{{ userName }}</strong>
+          <span>{{ userEmail }}</span>
         </div>
 
         <button
           type="button"
           class="sidebar-more"
-          @click="
-            showUserMenu =
-              !showUserMenu
-          "
+          @click="showUserMenu = !showUserMenu"
         >
           •••
         </button>
-
       </div>
 
       <div class="sidebar-footer">
-
         <button
           type="button"
           class="collapse-button"
           @click="toggleSidebar"
-          :title="
-            isCollapsed
-              ? 'Perluas Menu'
-              : 'Ciutkan Menu'
-          "
+          :title="isCollapsed ? 'Perluas Menu' : 'Ciutkan Menu'"
         >
-
           <svg
             viewBox="0 0 24 24"
             fill="none"
@@ -502,61 +373,37 @@ function handleChangePassword() {
             stroke-width="2"
             stroke-linecap="round"
             stroke-linejoin="round"
-            :class="{
-              rotated: isCollapsed
-            }"
+            :class="{ rotated: isCollapsed }"
           >
-
             <path d="M15 18l-6-6 6-6" />
-
           </svg>
 
-          <span v-if="!isCollapsed">
-            Ciutkan Menu
-          </span>
-
+          <span v-if="!isCollapsed">Ciutkan Menu</span>
         </button>
-
       </div>
-
     </aside>
 
     <section class="main-area">
-
       <header class="header-bar">
-
         <div class="header-spacer"></div>
 
         <div
           v-if="authStore.user"
           class="header-user"
         >
-
           <div class="user-menu">
-
             <button
               type="button"
               class="user-trigger"
-              @click="
-                showUserMenu =
-                  !showUserMenu
-              "
+              @click="showUserMenu = !showUserMenu"
             >
-
               <span class="user-avatar">
                 {{ getInitials(userName) }}
               </span>
 
               <span class="user-details">
-
-                <strong>
-                  {{ userName }}
-                </strong>
-
-                <small>
-                  {{ userRole }}
-                </small>
-
+                <strong>{{ userName }}</strong>
+                <small>{{ userRole }}</small>
               </span>
 
               <svg
@@ -568,36 +415,23 @@ function handleChangePassword() {
                 stroke-linecap="round"
                 stroke-linejoin="round"
               >
-
                 <path d="M6 9l6 6 6-6" />
-
               </svg>
-
             </button>
 
             <div
               v-if="showUserMenu"
               class="user-dropdown"
             >
-
               <div class="dropdown-profile">
-
                 <div class="dropdown-avatar">
                   {{ getInitials(userName) }}
                 </div>
 
                 <div class="dropdown-profile-text">
-
-                  <strong>
-                    {{ userName }}
-                  </strong>
-
-                  <small>
-                    {{ userRole }}
-                  </small>
-
+                  <strong>{{ userName }}</strong>
+                  <small>{{ userRole }}</small>
                 </div>
-
               </div>
 
               <div class="dropdown-line"></div>
@@ -605,18 +439,9 @@ function handleChangePassword() {
               <button
                 type="button"
                 class="dropdown-item"
-                @click="
-                  handleChangePassword
-                "
+                @click="handleChangePassword"
               >
-
-                <span
-                  class="
-                    dropdown-icon
-                    dropdown-icon-green
-                  "
-                >
-
+                <span class="dropdown-icon dropdown-icon-green">
                   <svg
                     viewBox="0 0 24 24"
                     fill="none"
@@ -625,57 +450,24 @@ function handleChangePassword() {
                     stroke-linecap="round"
                     stroke-linejoin="round"
                   >
-
-                    <rect
-                      x="4"
-                      y="10"
-                      width="16"
-                      height="11"
-                      rx="2"
-                    />
-
-                    <path
-                      d="
-                        M8 10V7
-                        a4 4 0 0 1 8 0v3
-                      "
-                    />
-
-                    <circle
-                      cx="12"
-                      cy="15"
-                      r="1"
-                    />
-
+                    <rect x="4" y="10" width="16" height="11" rx="2" />
+                    <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                    <circle cx="12" cy="15" r="1" />
                   </svg>
-
                 </span>
 
                 <span class="dropdown-copy">
-
-                  <strong class="green">
-                    Ubah Password
-                  </strong>
-
-                  <small>
-                    Perbarui password akun
-                  </small>
-
+                  <strong class="green">Ubah Password</strong>
+                  <small>Perbarui password akun</small>
                 </span>
-
               </button>
 
               <button
                 type="button"
-                class="
-                  dropdown-item
-                  dropdown-danger
-                "
+                class="dropdown-item dropdown-danger"
                 @click="handleLogout"
               >
-
                 <span class="dropdown-icon">
-
                   <svg
                     viewBox="0 0 24 24"
                     fill="none"
@@ -684,1256 +476,677 @@ function handleChangePassword() {
                     stroke-linecap="round"
                     stroke-linejoin="round"
                   >
-
                     <path d="M10 17l5-5-5-5" />
-
                     <path d="M15 12H3" />
-
-                    <path
-                      d="
-                        M13 4h6
-                        a2 2 0 0 1 2 2v12
-                        a2 2 0 0 1-2 2h-6
-                      "
-                    />
-
+                    <path d="M13 4h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6" />
                   </svg>
-
                 </span>
 
                 <span class="dropdown-copy">
-
-                  <strong>
-                    Keluar
-                  </strong>
-
-                  <small>
-                    Keluar dari akun Anda
-                  </small>
-
+                  <strong>Keluar</strong>
+                  <small>Keluar dari akun Anda</small>
                 </span>
-
               </button>
-
             </div>
-
           </div>
-
         </div>
-
       </header>
 
       <main class="content">
-
         <router-view />
-
       </main>
-
     </section>
-
   </div>
-
 </template>
 
 <style scoped>
-
 .layout {
-
   --sidebar-width: 246px;
-
   width: 100%;
-
   min-height: 100vh;
-
   background: #F5FAF7;
-
 }
 
 .layout.sidebar-is-collapsed {
-
   --sidebar-width: 78px;
-
 }
 
 .sidebar {
-
   position: fixed;
-
   top: 0;
   left: 0;
   bottom: 0;
-
   width: var(--sidebar-width);
-
   height: 100vh;
-
   display: flex;
-
   flex-direction: column;
-
   box-sizing: border-box;
-
   overflow: hidden;
-
   color: #165B46;
-
-  background:
-    linear-gradient(
-      180deg,
-      #F0FAF4 0%,
-      #E6F6ED 52%,
-      #F4FBF7 100%
-    );
-
-  border-right:
-    1px solid
-    #D5EBDD;
-
+  background: linear-gradient(180deg, #F0FAF4 0%, #E6F6ED 52%, #F4FBF7 100%);
+  border-right: 1px solid #D5EBDD;
   z-index: 10000;
-
-  transition:
-    width 0.22s ease;
-
+  transition: width 0.22s ease;
 }
 
 .sidebar-brand {
-
   width: 100%;
-
   height: 70px;
-
   min-height: 70px;
-
   display: flex;
-
   align-items: center;
-
   box-sizing: border-box;
-
   padding: 0 16px;
-
-  border-bottom:
-    1px solid
-    #D5EBDD;
-
+  border-bottom: 1px solid #D5EBDD;
   flex-shrink: 0;
-
   overflow: hidden;
-
 }
 
 .brand-content {
-
   width: 100%;
-
   display: flex;
-
   align-items: center;
-
   gap: 10px;
-
 }
 
 .brand-logo-box {
-
   width: 43px;
-
   height: 43px;
-
   flex: 0 0 43px;
-
   display: flex;
-
   align-items: center;
-
   justify-content: center;
-
   box-sizing: border-box;
-
   overflow: hidden;
-
   background: #ffffff;
-
   border-radius: 9px;
-
-  box-shadow:
-    0 2px 7px
-    rgba(0, 0, 0, 0.12);
-
+  box-shadow: 0 2px 7px rgba(0, 0, 0, 0.12);
 }
 
 .brand-logo {
-
   width: 37px;
-
   height: 37px;
-
   display: block;
-
   object-fit: contain;
-
   background: transparent;
-
 }
 
 .brand-text {
-
   min-width: 0;
-
   display: flex;
-
   flex-direction: column;
-
   justify-content: center;
-
   line-height: 1;
-
 }
 
 .brand-text strong {
-
   margin-bottom: 2px;
-
   color: #2CB67D;
-
   font-size: 8px;
-
   line-height: 1;
-
   font-weight: 800;
-
   letter-spacing: 0.18em;
-
   text-transform: uppercase;
-
 }
 
 .brand-text b {
-
   color: #165B46;
-
   font-size: 15px;
-
   line-height: 1.05;
-
   font-weight: 800;
-
   letter-spacing: 0.015em;
-
   white-space: nowrap;
-
 }
 
 .brand-text span {
-
   margin-top: 4px;
-
-  color:
-    #78A091;
-
+  color: #78A091;
   font-size: 7.5px;
-
   line-height: 1;
-
   font-weight: 500;
-
   white-space: nowrap;
-
 }
 
 .brand-collapsed {
-
   width: 100%;
-
   display: flex;
-
   align-items: center;
-
   justify-content: center;
-
 }
 
 .menu-title {
-
-  padding:
-    17px 22px 9px;
-
-  color:
-    #78A091;
-
+  padding: 17px 22px 9px;
+  color: #78A091;
   font-size: 10px;
-
   line-height: 1;
-
   font-weight: 800;
-
   letter-spacing: 0.03em;
-
 }
 
 .sidebar-nav {
-
   flex: 1;
-
   min-height: 0;
-
   display: flex;
-
   flex-direction: column;
-
   gap: 3px;
-
-  padding:
-    6px 12px;
-
+  padding: 6px 12px;
   overflow-y: auto;
-
   scrollbar-width: thin;
-
-  scrollbar-color:
-    rgba(255, 255, 255, 0.20)
-    transparent;
-
+  scrollbar-color: rgba(255, 255, 255, 0.20) transparent;
 }
 
 .nav-item {
-
   min-height: 44px;
-
   display: flex;
-
   align-items: center;
-
   gap: 11px;
-
   box-sizing: border-box;
-
-  padding:
-    10px 13px;
-
+  padding: 10px 13px;
   border-radius: 10px;
-
-  color:
-    #3F725F;
-
+  color: #3F725F;
   text-decoration: none;
-
   font-size: 12px;
-
   font-weight: 500;
-
   white-space: nowrap;
-
-  transition:
-    background 0.18s ease,
-    color 0.18s ease;
-
+  transition: background 0.18s ease, color 0.18s ease;
 }
 
 .nav-item:hover {
-
   color: #165B46;
-
-  background:
-    #DFF3E8;
-
+  background: #DFF3E8;
 }
 
 .nav-item.active {
-
   color: #165B46;
-
   font-weight: 700;
-
-  background:
-    #D4F0E1;
-
-  box-shadow:
-    inset 3px 0 0 #2CB67D;
-
+  background: #D4F0E1;
+  box-shadow: inset 3px 0 0 #2CB67D;
 }
 
 .nav-icon {
-
   width: 19px;
-
   height: 19px;
-
   flex: 0 0 19px;
-
   display: flex;
-
   align-items: center;
-
   justify-content: center;
-
 }
 
 .nav-icon svg {
-
   width: 18px;
-
   height: 18px;
-
 }
 
 .sidebar-user {
-
-  margin:
-    0 12px 10px;
-
-  padding:
-    10px;
-
+  margin: 0 12px 10px;
+  padding: 10px;
   display: flex;
-
   align-items: center;
-
   gap: 9px;
-
   box-sizing: border-box;
-
-  border:
-    1px solid
-    rgba(255, 255, 255, 0.06);
-
+  border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 11px;
-
-  background:
-    rgba(44, 182, 125, 0.08);
-
+  background: rgba(44, 182, 125, 0.08);
 }
 
 .sidebar-user-avatar {
-
   width: 34px;
-
   height: 34px;
-
   flex: 0 0 34px;
-
   display: flex;
-
   align-items: center;
-
   justify-content: center;
-
   border-radius: 50%;
-
   background: #f7fbff;
-
   color: #0E6E50;
-
   font-size: 10px;
-
   font-weight: 800;
-
 }
 
 .sidebar-user-info {
-
   min-width: 0;
-
   flex: 1;
-
   display: flex;
-
   flex-direction: column;
-
   gap: 2px;
-
 }
 
 .sidebar-user-info strong {
-
   color: #165B46;
-
   font-size: 10px;
-
   font-weight: 700;
-
   white-space: nowrap;
-
   overflow: hidden;
-
   text-overflow: ellipsis;
-
 }
 
 .sidebar-user-info span {
-
-  color:
-    rgba(255, 255, 255, 0.52);
-
+  color: rgba(255, 255, 255, 0.52);
   font-size: 8px;
-
   white-space: nowrap;
-
   overflow: hidden;
-
   text-overflow: ellipsis;
-
 }
 
 .sidebar-more {
-
   padding: 3px;
-
   border: 0;
-
   background: transparent;
-
-  color:
-    rgba(255, 255, 255, 0.80);
-
+  color: rgba(255, 255, 255, 0.80);
   font-size: 12px;
-
   letter-spacing: 1px;
-
   cursor: pointer;
-
 }
 
 .sidebar-footer {
-
   flex-shrink: 0;
-
-  padding:
-    9px 12px;
-
-  border-top:
-    1px solid
-    rgba(255, 255, 255, 0.09);
-
+  padding: 9px 12px;
+  border-top: 1px solid rgba(255, 255, 255, 0.09);
 }
 
 .collapse-button {
-
   width: 100%;
-
   min-height: 36px;
-
   display: flex;
-
   align-items: center;
-
   gap: 8px;
-
-  padding:
-    8px 10px;
-
+  padding: 8px 10px;
   border: 0;
-
   border-radius: 9px;
-
   background: transparent;
-
-  color:
-    rgba(255, 255, 255, 0.62);
-
+  color: rgba(255, 255, 255, 0.62);
   font-size: 10px;
-
   cursor: pointer;
-
 }
 
 .collapse-button:hover {
-
   color: #165B46;
-
-  background:
-    #DFF3E8;
-
+  background: #DFF3E8;
 }
 
 .collapse-button svg {
-
   width: 16px;
-
   height: 16px;
-
   flex-shrink: 0;
-
-  transition:
-    transform 0.2s ease;
-
+  transition: transform 0.2s ease;
 }
 
 .collapse-button svg.rotated {
-
-  transform:
-    rotate(180deg);
-
+  transform: rotate(180deg);
 }
 
 .main-area {
-
-  width:
-    calc(100% - var(--sidebar-width));
-
+  width: calc(100% - var(--sidebar-width));
   min-height: 100vh;
-
-  margin-left:
-    var(--sidebar-width);
-
+  margin-left: var(--sidebar-width);
   display: flex;
-
   flex-direction: column;
-
   box-sizing: border-box;
-
   background: #F5FAF7;
-
-  transition:
-    margin-left 0.22s ease,
-    width 0.22s ease;
-
+  transition: margin-left 0.22s ease, width 0.22s ease;
 }
 
 .header-bar {
-
   width: 100%;
-
   height: 70px;
-
   min-height: 70px;
-
   flex-shrink: 0;
-
   display: flex;
-
   align-items: center;
-
   justify-content: flex-end;
-
   box-sizing: border-box;
-
-  padding:
-    0 28px;
-
+  padding: 0 28px;
   position: relative;
-
   z-index: 5000;
-
   background: #ffffff;
-
-  border-bottom:
-    1px solid #e4eaf1;
-
+  border-bottom: 1px solid #e4eaf1;
 }
 
 .header-spacer {
-
   flex: 1;
-
 }
 
 .header-user {
-
   flex-shrink: 0;
-
   position: relative;
-
   z-index: 6000;
-
 }
 
 .user-menu {
-
   position: relative;
-
   z-index: 7000;
-
 }
 
 .user-trigger {
-
   min-height: 48px;
-
   display: flex;
-
   align-items: center;
-
   gap: 9px;
-
-  padding:
-    5px 9px;
-
+  padding: 5px 9px;
   box-sizing: border-box;
-
-  border:
-    1px solid #e1e8f0;
-
+  border: 1px solid #e1e8f0;
   border-radius: 12px;
-
   background: #ffffff;
-
   cursor: pointer;
-
-  transition:
-    background 0.18s ease,
-    border-color 0.18s ease,
-    box-shadow 0.18s ease;
-
+  transition: background 0.18s ease, border-color 0.18s ease, box-shadow 0.18s ease;
 }
 
 .user-trigger:hover {
-
   background: #F5FBF8;
-
   border-color: #CFE9DC;
-
-  box-shadow:
-    0 3px 10px
-    rgba(20, 72, 112, 0.06);
-
+  box-shadow: 0 3px 10px rgba(20, 72, 112, 0.06);
 }
 
 .user-avatar {
-
   width: 36px;
-
   height: 36px;
-
   flex: 0 0 36px;
-
   display: flex;
-
   align-items: center;
-
   justify-content: center;
-
   border-radius: 50%;
-
   background: #DFF3E8;
-
   color: #0E6E50;
-
   font-size: 11px;
-
   font-weight: 800;
-
 }
 
 .user-details {
-
   display: flex;
-
   flex-direction: column;
-
   align-items: flex-start;
-
   gap: 2px;
-
 }
 
 .user-details strong {
-
   color: #165B46;
-
   font-size: 11px;
-
   font-weight: 700;
-
 }
 
 .user-details small {
-
   color: #78A091;
-
   font-size: 9px;
-
 }
 
 .user-arrow {
-
   width: 14px;
-
   height: 14px;
-
   color: #5B7F70;
-
 }
 
 .user-dropdown {
-
   width: 250px;
-
   position: absolute;
-
-  top:
-    calc(100% + 8px);
-
+  top: calc(100% + 8px);
   right: 0;
-
   padding: 10px;
-
   box-sizing: border-box;
-
   z-index: 999999;
-
   background: #ffffff;
-
-  border:
-    1px solid #dfe7ef;
-
+  border: 1px solid #dfe7ef;
   border-radius: 14px;
-
-  box-shadow:
-    0 20px 50px
-    rgba(23, 91, 70, 0.14);
-
+  box-shadow: 0 20px 50px rgba(23, 91, 70, 0.14);
 }
 
 .dropdown-profile {
-
   display: flex;
-
   align-items: center;
-
   gap: 10px;
-
-  padding:
-    7px 7px 10px;
-
+  padding: 7px 7px 10px;
 }
 
 .dropdown-avatar {
-
   width: 39px;
-
   height: 39px;
-
   flex: 0 0 39px;
-
   display: flex;
-
   align-items: center;
-
   justify-content: center;
-
   border-radius: 11px;
-
-  background:
-    linear-gradient(
-      135deg,
-      #E8F7F0,
-      #D4F0E1
-    );
-
+  background: linear-gradient(135deg, #E8F7F0, #D4F0E1);
   color: #0E6E50;
-
   font-size: 12px;
-
   font-weight: 800;
-
 }
 
 .dropdown-profile-text {
-
   min-width: 0;
-
   display: flex;
-
   flex-direction: column;
-
   gap: 3px;
-
 }
 
 .dropdown-profile-text strong {
-
   color: #20354f;
-
   font-size: 11px;
-
   font-weight: 700;
-
 }
 
 .dropdown-profile-text small {
-
   color: #8998a8;
-
   font-size: 9px;
-
 }
 
 .dropdown-line {
-
   height: 1px;
-
-  margin:
-    0 3px 6px;
-
+  margin: 0 3px 6px;
   background: #edf1f5;
-
 }
 
 .dropdown-item {
-
   width: 100%;
-
   display: flex;
-
   align-items: center;
-
   gap: 10px;
-
-  padding:
-    9px 8px;
-
+  padding: 9px 8px;
   box-sizing: border-box;
-
-  border:
-    1px solid transparent;
-
+  border: 1px solid transparent;
   border-radius: 10px;
-
   background: #ffffff;
-
   text-align: left;
-
   cursor: pointer;
-
 }
 
 .dropdown-item:hover {
-
   background: #f7faff;
-
   border-color: #e5edf6;
-
 }
 
 .dropdown-icon {
-
   width: 32px;
-
   height: 32px;
-
   flex: 0 0 32px;
-
   display: flex;
-
   align-items: center;
-
   justify-content: center;
-
   border-radius: 9px;
-
   background: #fff0f1;
-
   color: #c62839;
-
 }
 
 .dropdown-icon-green {
-
   background: #E8F7F0;
-
   color: #0E6E50;
-
 }
 
 .dropdown-icon svg {
-
   width: 16px;
-
   height: 16px;
-
 }
 
 .dropdown-copy {
-
   min-width: 0;
-
   display: flex;
-
   flex-direction: column;
-
   gap: 2px;
-
 }
 
 .dropdown-copy strong {
-
   color: #c62839;
-
   font-size: 11px;
-
   font-weight: 700;
-
 }
 
 .dropdown-copy strong.green {
-
   color: #0E6E50;
-
 }
 
 .dropdown-copy small {
-
   color: #9aa5b3;
-
   font-size: 9px;
-
 }
 
 .content {
-
   flex: 1;
-
   min-width: 0;
-
   position: relative;
-
   z-index: 1;
-
   box-sizing: border-box;
-
-  padding:
-    28px 30px 36px;
-
+  padding: 28px 30px 36px;
   overflow-x: hidden;
-
 }
 
 .mobile-menu {
-
   display: none;
-
   width: 34px;
-
   height: 34px;
-
   padding: 6px;
-
   border: 0;
-
   border-radius: 8px;
-
   background: transparent;
-
   cursor: pointer;
-
 }
 
 @media (max-width: 900px) {
-
   .layout {
-
     --sidebar-width: 78px;
-
   }
 
   .sidebar {
-
     width: 78px;
-
   }
 
   .sidebar-brand {
-
     height: 70px;
-
     min-height: 70px;
-
-    padding:
-      0 10px;
-
+    padding: 0 10px;
   }
 
   .brand-content {
-
     justify-content: center;
-
   }
 
   .brand-text {
-
     display: none;
-
   }
 
   .brand-logo-box {
-
     width: 43px;
-
     height: 43px;
-
   }
 
   .brand-logo {
-
     width: 37px;
-
     height: 37px;
-
   }
 
   .menu-title {
-
     display: none;
-
   }
 
   .nav-item {
-
     justify-content: center;
-
-    padding:
-      11px 0;
-
+    padding: 11px 0;
   }
 
   .nav-label {
-
     display: none;
-
   }
 
   .sidebar-user {
-
     display: none;
-
   }
 
   .collapse-button {
-
     justify-content: center;
-
   }
 
   .collapse-button span {
-
     display: none;
-
   }
 
   .mobile-menu {
-
     display: block;
-
   }
 
   .header-bar {
-
-    padding:
-      0 20px;
-
+    padding: 0 20px;
   }
 
   .content {
-
-    padding:
-      22px 20px 30px;
-
+    padding: 22px 20px 30px;
   }
-
 }
 
 @media (max-width: 640px) {
-
   .layout {
-
     --sidebar-width: 0px;
-
   }
 
   .sidebar {
-
     width: 246px;
-
-    transform:
-      translateX(-100%);
-
-    transition:
-      transform 0.22s ease;
-
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
   }
 
   .layout.sidebar-is-collapsed .sidebar {
-
     width: 246px;
-
-    transform:
-      translateX(0);
-
+    transform: translateX(0);
   }
 
   .main-area {
-
     width: 100%;
-
     margin-left: 0;
-
   }
 
   .header-bar {
-
     height: 64px;
-
     min-height: 64px;
-
-    padding:
-      0 13px;
-
+    padding: 0 13px;
   }
 
   .user-details {
-
     display: none;
-
   }
 
   .user-trigger {
-
     min-height: 42px;
-
     padding: 4px;
-
   }
 
   .user-avatar {
-
     width: 34px;
-
     height: 34px;
-
   }
 
   .user-dropdown {
-
     width: 235px;
-
   }
 
   .content {
-
-    padding:
-      18px 14px 25px;
-
+    padding: 18px 14px 25px;
   }
-
 }
 
 @media (max-width: 480px) {
-
   .header-bar {
-
     height: 62px;
-
     min-height: 62px;
-
   }
 
   .user-dropdown {
-
     width: 225px;
-
   }
-
 }
-
 </style>
