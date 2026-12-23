@@ -540,7 +540,9 @@ onMounted(() => {
 }
 
 .header-row h1 {
+  margin: 0;
   font-size: var(--text-2xl);
+  word-break: break-word;
 }
 
 .header-meta {
@@ -587,6 +589,10 @@ onMounted(() => {
   align-items: start;
 }
 
+.workflow-layout > * {
+  min-width: 0;
+}
+
 .stepper {
   display: flex;
   flex-direction: column;
@@ -603,11 +609,12 @@ onMounted(() => {
   gap: var(--space-3);
   padding: var(--space-3);
   background: none;
-  border: none;
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
   text-align: left;
   cursor: pointer;
   width: 100%;
+  box-sizing: border-box;
 }
 
 .step-item:hover {
@@ -684,12 +691,14 @@ onMounted(() => {
   align-items: center;
   justify-content: space-between;
   gap: var(--space-3);
+  flex-wrap: wrap;
   margin-bottom: var(--space-5);
   padding-bottom: var(--space-4);
   border-bottom: 1px solid var(--color-border);
 }
 
 .stage-panel-header h3 {
+  margin: 0;
   font-size: var(--text-lg);
 }
 
@@ -722,12 +731,63 @@ onMounted(() => {
   }
 
   .stepper {
-    flex-direction: row;
-    overflow-x: auto;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px;
   }
 
   .step-item {
-    min-width: 200px;
+    min-width: 0;
+    padding: 10px;
+    border-color: var(--color-surface-muted);
+    background: var(--color-surface-muted);
+  }
+
+  .step-item.active {
+    border-color: var(--color-primary-500);
+    background: var(--color-primary-50);
+  }
+
+  .step-item:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 640px) {
+  .header-row h1 {
+    font-size: var(--text-xl);
+  }
+
+  .progress-summary {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .progress-label {
+    font-size: var(--text-xs);
+    white-space: normal;
+  }
+
+  .step-item {
+    gap: 8px;
+    padding: 8px 10px;
+    align-items: center;
+  }
+
+  .step-label {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .step-meta {
+    display: none;
+  }
+
+  .stage-panel {
+    padding: var(--space-4);
   }
 }
 </style>

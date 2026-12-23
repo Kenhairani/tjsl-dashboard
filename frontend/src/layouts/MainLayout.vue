@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 
@@ -11,6 +11,12 @@ const isCollapsed = ref(
   localStorage.getItem('tjsl_sidebar_collapsed') === '1'
 )
 
+const isMobileMenuOpen = ref(false)
+
+const showFullSidebar = computed(() => {
+  return !isCollapsed.value || isMobileMenuOpen.value
+})
+
 function toggleSidebar() {
   isCollapsed.value = !isCollapsed.value
 
@@ -19,6 +25,22 @@ function toggleSidebar() {
     isCollapsed.value ? '1' : '0'
   )
 }
+
+function openMobileMenu() {
+  isMobileMenuOpen.value = true
+}
+
+function closeMobileMenu() {
+  isMobileMenuOpen.value = false
+}
+
+watch(
+  () => route.fullPath,
+  () => {
+    isMobileMenuOpen.value = false
+    showUserMenu.value = false
+  }
+)
 
 const showUserMenu = ref(false)
 
@@ -125,6 +147,7 @@ function getInitials(name) {
 
 function handleLogout() {
   showUserMenu.value = false
+  isMobileMenuOpen.value = false
 
   authStore.logout()
 
@@ -133,6 +156,7 @@ function handleLogout() {
 
 function handleChangePassword() {
   showUserMenu.value = false
+  isMobileMenuOpen.value = false
 
   router.push({
     name: 'change-password'
@@ -144,13 +168,20 @@ function handleChangePassword() {
   <div
     class="layout"
     :class="{
-      'sidebar-is-collapsed': isCollapsed
+      'sidebar-is-collapsed': isCollapsed,
+      'mobile-menu-open': isMobileMenuOpen
     }"
   >
+    <div
+      v-if="isMobileMenuOpen"
+      class="mobile-backdrop"
+      @click="closeMobileMenu"
+    ></div>
+
     <aside class="sidebar">
       <div class="sidebar-brand">
         <div
-          v-if="!isCollapsed"
+          v-if="showFullSidebar"
           class="brand-content"
         >
           <div class="brand-logo-box">
@@ -166,6 +197,25 @@ function handleChangePassword() {
             <b>DASHBOARD</b>
             <span>Monitoring Program</span>
           </div>
+
+          <button
+            type="button"
+            class="mobile-close-button"
+            aria-label="Tutup menu"
+            @click="closeMobileMenu"
+          >
+            <svg
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              stroke-width="2"
+              stroke-linecap="round"
+              stroke-linejoin="round"
+            >
+              <path d="M18 6L6 18" />
+              <path d="M6 6l12 12" />
+            </svg>
+          </button>
         </div>
 
         <div
@@ -183,7 +233,7 @@ function handleChangePassword() {
       </div>
 
       <div
-        v-if="!isCollapsed"
+        v-if="showFullSidebar"
         class="menu-title"
       >
         MENU
@@ -200,7 +250,8 @@ function handleChangePassword() {
               route.path === item.path ||
               route.path.startsWith(`${item.path}/`)
           }"
-          :title="isCollapsed ? item.label : ''"
+          :title="!showFullSidebar ? item.label : ''"
+          @click="closeMobileMenu"
         >
           <span
             v-if="item.icon === 'dashboard'"
@@ -329,7 +380,7 @@ function handleChangePassword() {
           </span>
 
           <span
-            v-if="!isCollapsed"
+            v-if="showFullSidebar"
             class="nav-label"
           >
             {{ item.label }}
@@ -338,7 +389,7 @@ function handleChangePassword() {
       </nav>
 
       <div
-        v-if="authStore.user && !isCollapsed"
+        v-if="authStore.user && showFullSidebar"
         class="sidebar-user"
       >
         <div class="sidebar-user-avatar">
@@ -385,6 +436,26 @@ function handleChangePassword() {
 
     <section class="main-area">
       <header class="header-bar">
+        <button
+          type="button"
+          class="mobile-menu"
+          aria-label="Buka menu navigasi"
+          @click="openMobileMenu"
+        >
+          <svg
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            stroke-width="2"
+            stroke-linecap="round"
+            stroke-linejoin="round"
+          >
+            <path d="M3 6h18" />
+            <path d="M3 12h18" />
+            <path d="M3 18h18" />
+          </svg>
+        </button>
+
         <div class="header-spacer"></div>
 
         <div
@@ -509,6 +580,14 @@ function handleChangePassword() {
 
 .layout.sidebar-is-collapsed {
   --sidebar-width: 78px;
+}
+
+.mobile-backdrop {
+  display: none;
+}
+
+.mobile-close-button {
+  display: none;
 }
 
 .sidebar {
@@ -721,7 +800,7 @@ function handleChangePassword() {
 }
 
 .sidebar-user-info span {
-  color: rgba(255, 255, 255, 0.52);
+  color: #5B7F70;
   font-size: 8px;
   white-space: nowrap;
   overflow: hidden;
@@ -732,7 +811,7 @@ function handleChangePassword() {
   padding: 3px;
   border: 0;
   background: transparent;
-  color: rgba(255, 255, 255, 0.80);
+  color: #3F725F;
   font-size: 12px;
   letter-spacing: 1px;
   cursor: pointer;
@@ -754,7 +833,7 @@ function handleChangePassword() {
   border: 0;
   border-radius: 9px;
   background: transparent;
-  color: rgba(255, 255, 255, 0.62);
+  color: #5B7F70;
   font-size: 10px;
   cursor: pointer;
 }
@@ -1009,13 +1088,27 @@ function handleChangePassword() {
 
 .mobile-menu {
   display: none;
-  width: 34px;
-  height: 34px;
-  padding: 6px;
-  border: 0;
-  border-radius: 8px;
-  background: transparent;
+  width: 40px;
+  height: 40px;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  border: 1px solid #e1e8f0;
+  border-radius: 10px;
+  background: #ffffff;
+  color: #165B46;
   cursor: pointer;
+  transition: background 0.18s ease, border-color 0.18s ease;
+}
+
+.mobile-menu:hover {
+  background: #F0FAF4;
+  border-color: #CFE9DC;
+}
+
+.mobile-menu svg {
+  width: 20px;
+  height: 20px;
 }
 
 @media (max-width: 900px) {
@@ -1076,10 +1169,6 @@ function handleChangePassword() {
     display: none;
   }
 
-  .mobile-menu {
-    display: block;
-  }
-
   .header-bar {
     padding: 0 20px;
   }
@@ -1094,15 +1183,87 @@ function handleChangePassword() {
     --sidebar-width: 0px;
   }
 
-  .sidebar {
-    width: 246px;
-    transform: translateX(-100%);
-    transition: transform 0.22s ease;
+  .mobile-menu {
+    display: inline-flex;
   }
 
-  .layout.sidebar-is-collapsed .sidebar {
-    width: 246px;
+  .mobile-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 9999;
+    background: rgba(15, 42, 34, 0.42);
+    backdrop-filter: blur(2px);
+  }
+
+  .sidebar {
+    width: 260px;
+    transform: translateX(-100%);
+    transition: transform 0.22s ease;
+    box-shadow: 0 16px 40px rgba(15, 42, 34, 0.18);
+  }
+
+  .layout.mobile-menu-open .sidebar {
+    width: 260px;
     transform: translateX(0);
+  }
+
+  .sidebar-brand {
+    padding: 0 14px 0 16px;
+  }
+
+  .brand-content {
+    justify-content: flex-start;
+  }
+
+  .brand-text {
+    display: flex;
+    flex: 1;
+  }
+
+  .mobile-close-button {
+    display: inline-flex;
+    width: 32px;
+    height: 32px;
+    flex: 0 0 32px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 8px;
+    background: transparent;
+    color: #3F725F;
+    cursor: pointer;
+  }
+
+  .mobile-close-button:hover {
+    background: #DFF3E8;
+    color: #165B46;
+  }
+
+  .mobile-close-button svg {
+    width: 18px;
+    height: 18px;
+  }
+
+  .menu-title {
+    display: block;
+  }
+
+  .nav-item {
+    justify-content: flex-start;
+    padding: 10px 13px;
+  }
+
+  .nav-label {
+    display: inline;
+  }
+
+  .sidebar-user {
+    display: flex;
+  }
+
+  .sidebar-footer {
+    display: none;
   }
 
   .main-area {
