@@ -13,6 +13,15 @@ Aplikasi web manajemen program Tanggung Jawab Sosial dan Lingkungan (TJSL) PLN, 
 | Upload File | Multer (lokal, akses file terautentikasi) + dukungan link eksternal (Google Drive) |
 | Export | ExcelJS |
 
+## Fitur Utama
+
+- **Dashboard Ringkasan** — Statistik program, anggaran, dan status kelengkapan secara real-time.
+- **Manajemen Program TJSL** — CRUD program beserta data turunan (pemohon, proposal, permohonan, evaluasi, tanda tangan, dan kelengkapan dokumen).
+- **Monitoring & Keberlanjutan (Per Triwulan)** — Pemantauan berkala Tahun ke-1 & Tahun ke-2 per 3 bulan (TW 1–4, total 8 slot) lengkap dengan kartu ringkasan kepatuhan, filter tahun/status, dan tracker interaktif per program.
+- **Publikasi & Dokumentasi** — Galeri terpusat untuk dokumentasi kegiatan, publikasi/narasi, dan testimoni lintas program dengan filter tahun, kategori, serta sumber (file/link).
+- **Laporan & Export Excel** — Rekap data program terfilter dengan export `.xlsx` (ExcelJS).
+- **Manajemen Pengguna & Audit Log** — Pengelolaan akun berbasis RBAC (`ADMIN` / `USER`) dan pencatatan riwayat aktivitas penting.
+
 ## Struktur Project
 
 ```
@@ -142,3 +151,9 @@ Fitur berikut **tidak** termasuk kebutuhan wajib dari file sumber, tapi bisa dip
 - Item dokumen bawaan/master (`program_id` NULL) berlaku untuk semua program.
 - Item yang dibuat melalui **Tambah Item** memiliki `program_id` dan hanya berlaku untuk program yang sedang dibuka.
 - Status kelengkapan dihitung dari seluruh item yang berlaku untuk program tersebut (master + item khusus program), bukan `isRequired`.
+
+### Aturan Monitoring Keberlanjutan
+- Jadwal keberlanjutan dibagi menjadi 8 slot Triwulan untuk 2 tahun (`TAHUN_1_TW_1` s.d. `TAHUN_2_TW_4`) yang disimpan pada kolom `periode` tanpa memerlukan migrasi database.
+- Nilai periode lama (`TAHUN_INI`, `TAHUN_BERIKUTNYA`) tetap didukung untuk kompatibilitas data sebelumnya.
+- Status kepatuhan per program dihitung dari jumlah slot Triwulan yang terisi: **Lengkap (8/8)**, **Sebagian (1–7)**, atau **Belum Dimonitor (0/8)**.
+- Field wajib saat pencatatan monitoring adalah **Periode Monitoring**, **Tanggal Monitoring**, dan **Hasil Monitoring**; sisanya opsional.
