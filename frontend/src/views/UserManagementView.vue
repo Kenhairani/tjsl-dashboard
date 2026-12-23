@@ -109,43 +109,99 @@ onMounted(loadUsers);
 
     <div class="table-card">
       <p v-if="isLoading" class="state-text">Memuat daftar pengguna...</p>
-      <table v-else>
-        <thead>
-          <tr>
-            <th>Nama</th>
-            <th>Email</th>
-            <th>Role</th>
-            <th>Status</th>
-            <th>Wajib Ganti Password</th>
-            <th>Dibuat</th>
-            <th>Aksi</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr v-for="u in users" :key="u.id">
-            <td>{{ u.name }}</td>
-            <td>{{ u.email }}</td>
-            <td>
+
+      <template v-else>
+        <!-- Tampilan Tabel (Desktop) -->
+        <div class="table-wrapper desktop-only">
+          <table>
+            <thead>
+              <tr>
+                <th>Nama</th>
+                <th>Email</th>
+                <th>Role</th>
+                <th>Status</th>
+                <th>Wajib Ganti Password</th>
+                <th>Dibuat</th>
+                <th>Aksi</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr v-if="users.length === 0">
+                <td colspan="7" class="state-text">Belum ada pengguna terdaftar.</td>
+              </tr>
+              <tr v-for="u in users" :key="u.id">
+                <td>{{ u.name }}</td>
+                <td>{{ u.email }}</td>
+                <td>
+                  <span class="role-badge" :class="u.role === 'ADMIN' ? 'role--admin' : 'role--user'">{{ u.role }}</span>
+                </td>
+                <td>
+                  <span :class="u.isActive ? 'status-ok' : 'status-off'">
+                    {{ u.isActive ? 'Aktif' : 'Nonaktif' }}
+                  </span>
+                </td>
+                <td>{{ u.mustChangePassword ? 'Ya' : 'Tidak' }}</td>
+                <td>{{ formatDate(u.createdAt) }}</td>
+                <td>
+                  <div class="action-stack">
+                    <button class="link-btn" :class="u.isActive ? 'link-btn--danger' : 'link-btn--success'" @click="askStatus(u)">
+                      {{ u.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
+                    </button>
+                    <button class="link-btn" @click="resetTarget = u">Reset Password</button>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <!-- Tampilan Kartu (Mobile) -->
+        <div class="mobile-cards mobile-only">
+          <p v-if="users.length === 0" class="state-text">Belum ada pengguna terdaftar.</p>
+          <article
+            v-else
+            v-for="u in users"
+            :key="`m-${u.id}`"
+            class="user-card"
+          >
+            <div class="user-card-top">
               <span class="role-badge" :class="u.role === 'ADMIN' ? 'role--admin' : 'role--user'">{{ u.role }}</span>
-            </td>
-            <td>
-              <span :class="u.isActive ? 'status-ok' : 'status-off'">
+              <span class="user-card-status" :class="u.isActive ? 'status-ok' : 'status-off'">
                 {{ u.isActive ? 'Aktif' : 'Nonaktif' }}
               </span>
-            </td>
-            <td>{{ u.mustChangePassword ? 'Ya' : 'Tidak' }}</td>
-            <td>{{ formatDate(u.createdAt) }}</td>
-            <td>
-              <div class="action-stack">
-                <button class="link-btn" :class="u.isActive ? 'link-btn--danger' : 'link-btn--success'" @click="askStatus(u)">
-                  {{ u.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
-                </button>
-                <button class="link-btn" @click="resetTarget = u">Reset Password</button>
+            </div>
+
+            <div class="user-card-identity">
+              <h3 class="user-card-name">{{ u.name }}</h3>
+              <p class="user-card-email">{{ u.email }}</p>
+            </div>
+
+            <dl class="user-card-grid">
+              <div>
+                <dt>Wajib Ganti Password</dt>
+                <dd>{{ u.mustChangePassword ? 'Ya' : 'Tidak' }}</dd>
               </div>
-            </td>
-          </tr>
-        </tbody>
-      </table>
+              <div>
+                <dt>Dibuat</dt>
+                <dd>{{ formatDate(u.createdAt) }}</dd>
+              </div>
+            </dl>
+
+            <div class="user-card-actions">
+              <button
+                class="card-action-btn"
+                :class="u.isActive ? 'card-action-btn--danger' : 'card-action-btn--success'"
+                @click="askStatus(u)"
+              >
+                {{ u.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
+              </button>
+              <button class="card-action-btn" @click="resetTarget = u">
+                Reset Password
+              </button>
+            </div>
+          </article>
+        </div>
+      </template>
     </div>
 
     <Teleport to="body">
@@ -237,8 +293,20 @@ onMounted(loadUsers);
         <div class="modal">
           <h3>Password Berhasil Direset</h3>
           <p class="modal-hint">Password sementara hanya ditampilkan sekali. Sampaikan melalui jalur aman.</p>
-          <div class="credential-box"><div class="credential-row"><span>Email</span><strong>{{ resetResult.user.email }}</strong></div><div class="credential-row"><span>Password Sementara</span><strong class="password-text">{{ resetResult.temporaryPassword }}</strong></div></div>
-          <div class="modal-actions"><button class="btn-secondary" @click="copyResetPassword">Salin Password</button><button class="btn-primary" @click="resetResult = null">Selesai</button></div>
+          <div class="credential-box">
+            <div class="credential-row">
+              <span>Email</span>
+              <strong>{{ resetResult.user.email }}</strong>
+            </div>
+            <div class="credential-row">
+              <span>Password Sementara</span>
+              <strong class="password-text">{{ resetResult.temporaryPassword }}</strong>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button class="btn-secondary" @click="copyResetPassword">Salin Password</button>
+            <button class="btn-primary" @click="resetResult = null">Selesai</button>
+          </div>
         </div>
       </div>
     </Teleport>
@@ -286,13 +354,21 @@ onMounted(loadUsers);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-md);
   padding: var(--space-5);
+}
+
+.table-wrapper {
   overflow-x: auto;
+}
+
+.mobile-only {
+  display: none;
 }
 
 .state-text {
   color: var(--color-ink-500);
   text-align: center;
   padding: var(--space-6);
+  margin: 0;
 }
 
 table {
@@ -343,17 +419,129 @@ td {
   color: var(--color-ink-500);
 }
 
-.action-stack { display:flex; flex-direction:column; gap:5px; align-items:flex-start; }
+.action-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  align-items: flex-start;
+}
+
 .link-btn {
   background: none;
   border: none;
   font-size: var(--text-sm);
   font-weight: 500;
+  cursor: pointer;
 }
 
-.link-btn--success { color:#14845c; }
+.link-btn--success {
+  color: #14845c;
+}
+
 .link-btn--danger {
   color: var(--color-danger-600);
+}
+
+/* Mobile Card Styles */
+.mobile-cards {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.user-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+.user-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.user-card-status {
+  font-size: var(--text-xs);
+}
+
+.user-card-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.user-card-name {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--color-ink-900);
+  word-break: break-word;
+}
+
+.user-card-email {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-500);
+  word-break: break-all;
+}
+
+.user-card-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-surface-muted);
+}
+
+.user-card-grid dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-ink-500);
+  margin-bottom: 2px;
+}
+
+.user-card-grid dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-900);
+}
+
+.user-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-surface-muted);
+}
+
+.card-action-btn {
+  padding: 7px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-ink-700);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.card-action-btn--success {
+  color: #14845c;
+  border-color: #bfe8d2;
+  background: #f0faf4;
+}
+
+.card-action-btn--danger {
+  color: var(--color-danger-600);
+  border-color: var(--color-danger-200, #fecaca);
+  background: var(--color-danger-50, #fef2f2);
 }
 
 .overlay {
@@ -363,7 +551,7 @@ td {
   display: flex;
   align-items: center;
   justify-content: center;
-  z-index: 900;
+  z-index: 11000;
   padding: var(--space-4);
 }
 
@@ -373,6 +561,7 @@ td {
   padding: var(--space-6);
   max-width: 420px;
   width: 100%;
+  box-sizing: border-box;
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
@@ -404,6 +593,8 @@ td {
 
 .field input,
 .field select {
+  width: 100%;
+  box-sizing: border-box;
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -425,6 +616,7 @@ td {
   gap: var(--space-1);
   font-size: var(--text-sm);
   color: var(--color-ink-500);
+  word-break: break-all;
 }
 
 .password-text {
@@ -438,6 +630,7 @@ td {
   display: flex;
   justify-content: flex-end;
   gap: var(--space-3);
+  flex-wrap: wrap;
 }
 
 .btn-secondary {
@@ -454,5 +647,25 @@ td {
 .btn-secondary:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+@media (max-width: 768px) {
+  .desktop-only {
+    display: none;
+  }
+
+  .mobile-only {
+    display: flex;
+  }
+
+  .table-card {
+    padding: var(--space-4);
+  }
+}
+
+@media (max-width: 420px) {
+  .user-card-grid {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

@@ -146,7 +146,8 @@ onMounted(handleSearch);
         <span>{{ results.length }} program ditemukan</span>
       </div>
 
-      <div class="table-wrapper">
+      <!-- Tampilan Tabel (Desktop) -->
+      <div class="table-wrapper desktop-only">
         <table>
           <thead>
             <tr>
@@ -179,6 +180,46 @@ onMounted(handleSearch);
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- Tampilan Kartu (Mobile) -->
+      <div class="mobile-cards mobile-only">
+        <div v-if="isLoading" class="empty-state">Memuat data...</div>
+        <div v-else-if="hasSearched && results.length === 0" class="empty-state">
+          Tidak ada data yang cocok dengan filter ini.
+        </div>
+        <article
+          v-else
+          v-for="(item, index) in results"
+          :key="`m-${item.id}`"
+          class="report-card"
+        >
+          <div class="report-card-top">
+            <span class="report-card-meta">#{{ index + 1 }} · {{ item.tahun }}</span>
+            <StatusBadge :status="item.statusProgram" />
+          </div>
+
+          <h3 class="report-card-title">{{ item.judulProgram }}</h3>
+
+          <dl class="report-card-grid">
+            <div>
+              <dt>Pemohon</dt>
+              <dd>{{ item.applicant?.namaPemohon || '-' }}</dd>
+            </div>
+            <div>
+              <dt>Unit Pelaksana</dt>
+              <dd>{{ item.unitPelaksana || '-' }}</dd>
+            </div>
+            <div>
+              <dt>Nominal Bantuan</dt>
+              <dd class="nominal-text">{{ formatCurrency(item.proposal?.nominalBantuan) }}</dd>
+            </div>
+            <div>
+              <dt>Status Pengajuan</dt>
+              <dd>{{ item.statusPengajuan }}</dd>
+            </div>
+          </dl>
+        </article>
       </div>
     </div>
   </div>
@@ -221,6 +262,7 @@ onMounted(handleSearch);
   display: flex;
   flex-direction: column;
   gap: var(--space-2);
+  min-width: 0;
 }
 
 .field-label {
@@ -231,6 +273,8 @@ onMounted(handleSearch);
 
 .field input,
 .field select {
+  width: 100%;
+  box-sizing: border-box;
   padding: var(--space-2) var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
@@ -302,6 +346,10 @@ onMounted(handleSearch);
   overflow-x: auto;
 }
 
+.mobile-only {
+  display: none;
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -335,9 +383,110 @@ td {
   color: var(--color-ink-500);
 }
 
+/* Mobile Card Styles */
+.mobile-cards {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.report-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+.report-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.report-card-meta {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-ink-500);
+}
+
+.report-card-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--color-ink-900);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.report-card-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-surface-muted);
+}
+
+.report-card-grid dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-ink-500);
+  margin-bottom: 2px;
+}
+
+.report-card-grid dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-900);
+  word-break: break-word;
+}
+
+.nominal-text {
+  font-weight: 600;
+  color: var(--color-primary-700);
+}
+
+@media (max-width: 768px) {
+  .desktop-only {
+    display: none;
+  }
+
+  .mobile-only {
+    display: flex;
+  }
+
+  .filter-card,
+  .result-card {
+    padding: var(--space-4);
+  }
+}
+
 @media (max-width: 640px) {
+  .filter-grid {
+    grid-template-columns: 1fr;
+    gap: var(--space-3);
+  }
+
+  .filter-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
   .btn-export {
+    grid-column: 1 / -1;
     margin-left: 0;
+  }
+}
+
+@media (max-width: 420px) {
+  .report-card-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>

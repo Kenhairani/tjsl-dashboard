@@ -92,7 +92,6 @@ function goBack() {
 }
 
 function goToStep(idx) {
-
   if (idx < currentStep.value) currentStep.value = idx;
 }
 
@@ -131,11 +130,11 @@ function handleSubmit() {
 
 <template>
   <div class="program-wizard">
-    
     <nav class="wizard-steps">
       <button
         v-for="(step, idx) in steps"
         :key="step.key"
+        type="button"
         class="wizard-step"
         :class="{ active: idx === currentStep, done: idx < currentStep }"
         :disabled="idx > currentStep"
@@ -150,7 +149,6 @@ function handleSubmit() {
     </nav>
 
     <form class="wizard-form" @submit.prevent="handleSubmit" novalidate>
-      
       <div v-show="currentStep === 0" class="form-section">
         <div class="form-grid">
           <label class="field">
@@ -246,13 +244,29 @@ function handleSubmit() {
       </p>
 
       <div class="wizard-actions">
-        <button type="button" class="btn-secondary" :disabled="currentStep === 0 || isSubmitting" @click="goBack">
-          ← Kembali
+        <button
+          v-if="currentStep > 0"
+          type="button"
+          class="btn-secondary"
+          :disabled="isSubmitting"
+          @click="goBack"
+        >
+          ← Sebelumnya
         </button>
-        <button v-if="currentStep < steps.length - 1" type="button" class="btn-primary" @click="goNext">
+        <button
+          v-if="currentStep < steps.length - 1"
+          type="button"
+          class="btn-primary btn-next"
+          @click="goNext"
+        >
           Lanjut →
         </button>
-        <button v-else type="submit" class="btn-primary" :disabled="isSubmitting">
+        <button
+          v-else
+          type="submit"
+          class="btn-primary btn-next"
+          :disabled="isSubmitting"
+        >
           {{ isSubmitting ? 'Menyimpan...' : submitLabel }}
         </button>
       </div>
@@ -286,6 +300,7 @@ function handleSubmit() {
   border: none;
   border-radius: var(--radius-md);
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .wizard-step:not(:disabled):hover {
@@ -376,6 +391,7 @@ function handleSubmit() {
 
 .field input {
   width: 100%;
+  box-sizing: border-box;
   padding: var(--space-3) var(--space-4);
   border: 1.5px solid var(--color-border);
   border-radius: var(--radius-md);
@@ -431,6 +447,7 @@ function handleSubmit() {
   margin: 0;
   font-size: var(--text-sm);
   color: var(--color-ink-900);
+  word-break: break-word;
 }
 
 .form-note {
@@ -450,6 +467,12 @@ function handleSubmit() {
 .wizard-actions {
   display: flex;
   justify-content: space-between;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.btn-next {
+  margin-left: auto;
 }
 
 .btn-primary {
@@ -460,6 +483,7 @@ function handleSubmit() {
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   font-weight: 600;
+  cursor: pointer;
 }
 
 .btn-primary:hover:not(:disabled) {
@@ -479,6 +503,7 @@ function handleSubmit() {
   border-radius: var(--radius-md);
   font-size: var(--text-sm);
   font-weight: 600;
+  cursor: pointer;
 }
 
 .btn-secondary:hover:not(:disabled) {
@@ -489,5 +514,59 @@ function handleSubmit() {
 .btn-secondary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+@media (max-width: 640px) {
+  .wizard-steps {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 10px;
+    overflow-x: visible;
+  }
+
+  .wizard-step {
+    padding: 8px 10px;
+    white-space: normal;
+    text-align: left;
+    border: 1px solid var(--color-surface-muted);
+    background: var(--color-surface-muted);
+  }
+
+  .wizard-step.active {
+    border-color: var(--color-primary-500);
+    background: var(--color-primary-50, #f0faf4);
+  }
+
+  .step-name {
+    font-size: 12px;
+    line-height: 1.25;
+  }
+
+  .form-section {
+    padding: var(--space-4);
+  }
+
+  .form-grid,
+  .summary-list {
+    grid-template-columns: 1fr;
+  }
+
+  .form-note {
+    padding: var(--space-3) var(--space-4);
+  }
+
+  .wizard-actions {
+    flex-wrap: wrap;
+  }
+
+  .wizard-actions button {
+    flex: 1;
+    text-align: center;
+  }
+
+  .btn-next {
+    margin-left: 0;
+  }
 }
 </style>

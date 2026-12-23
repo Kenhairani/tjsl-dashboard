@@ -1126,6 +1126,11 @@ button:disabled {
 }
 
 @media (max-width: 700px) {
+  .progress-card,
+  .category-section {
+    padding: var(--space-4);
+  }
+
   .category-header {
     align-items: flex-start;
     flex-direction: column;
@@ -1140,8 +1145,19 @@ button:disabled {
     flex-direction: column;
   }
 
+  .doc-name {
+    word-break: break-word;
+  }
+
   .doc-actions {
     width: 100%;
+    justify-content: flex-start;
+  }
+
+  .action-menu-panel {
+    left: 0;
+    right: auto;
+    width: min(245px, calc(100vw - 64px));
   }
 
   .overlay {

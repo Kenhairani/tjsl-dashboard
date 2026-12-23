@@ -130,7 +130,8 @@ onMounted(loadPrograms);
         <label class="archive-toggle"><input v-model="filters.includeArchived" type="checkbox" /> Tampilkan arsip</label>
       </div>
 
-      <div class="table-wrapper">
+      <!-- Tampilan Tabel (Desktop) -->
+      <div class="table-wrapper desktop-only">
         <table>
           <thead>
             <tr>
@@ -186,6 +187,70 @@ onMounted(loadPrograms);
             </tr>
           </tbody>
         </table>
+      </div>
+
+      <!-- Tampilan Kartu (Mobile) -->
+      <div class="mobile-cards mobile-only">
+        <div v-if="isLoadingTable" class="empty-state">Memuat data...</div>
+        <div v-else-if="programs.length === 0" class="empty-state-block">
+          <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M4 6h16M4 12h16M4 18h10" /></svg>
+          <p class="empty-title">Belum Ada Program TJSL</p>
+          <p class="empty-desc">Belum ada program yang sesuai dengan pencarian/filter yang dipilih.</p>
+          <button v-if="authStore.isAdmin" class="btn-primary" @click="goToCreate">+ Tambah Program</button>
+        </div>
+        <article
+          v-else
+          v-for="(program, index) in programs"
+          :key="`m-${program.id}`"
+          class="program-card"
+        >
+          <div class="program-card-top">
+            <span class="program-card-meta">
+              #{{ (meta.page - 1) * meta.limit + index + 1 }} · {{ program.tahun }} · {{ program.jenisProgram }}
+            </span>
+            <StatusBadge :status="program.statusProgram" />
+          </div>
+
+          <h3 class="program-card-title">{{ program.judulProgram }}</h3>
+
+          <dl class="program-card-grid">
+            <div>
+              <dt>No Surat</dt>
+              <dd>{{ program.noSurat || '-' }}</dd>
+            </div>
+            <div>
+              <dt>Unit Pelaksana</dt>
+              <dd>{{ program.unitPelaksana || '-' }}</dd>
+            </div>
+            <div class="full-span">
+              <dt>Status Pengajuan</dt>
+              <dd>{{ program.statusPengajuan }}</dd>
+            </div>
+          </dl>
+
+          <div class="program-card-actions">
+            <button class="card-action-btn" @click="goToDetail(program.id)">
+              <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-7 11-7 11 7 11 7-4 7-11 7-11-7-11-7Z" /><circle cx="12" cy="12" r="3" />
+              </svg>
+              Detail
+            </button>
+            <template v-if="authStore.isAdmin">
+              <button class="card-action-btn" @click="goToEdit(program.id)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M12 20h9" /><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
+                </svg>
+                Edit
+              </button>
+              <button class="card-action-btn card-action-btn--danger" @click="askArchive(program)">
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M3 6h18" /><path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2" /><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
+                </svg>
+                {{ program.isArchived ? 'Pulihkan' : 'Arsipkan' }}
+              </button>
+            </template>
+          </div>
+        </article>
       </div>
 
       <Pagination :page="meta.page" :total-pages="meta.totalPages" :total="meta.total" @change="handlePageChange" />
@@ -285,7 +350,20 @@ onMounted(loadPrograms);
   outline: none;
 }
 
-.archive-toggle{display:inline-flex;align-items:center;gap:7px;padding:0 6px;font-size:11px;color:var(--color-ink-600);white-space:nowrap}.archive-toggle input{accent-color:var(--color-primary-600)}
+.archive-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 0 6px;
+  font-size: 11px;
+  color: var(--color-ink-600);
+  white-space: nowrap;
+}
+
+.archive-toggle input {
+  accent-color: var(--color-primary-600);
+}
+
 .unit-filter {
   display: inline-flex;
   align-items: center;
@@ -342,6 +420,10 @@ onMounted(loadPrograms);
 
 .table-wrapper {
   overflow-x: auto;
+}
+
+.mobile-only {
+  display: none;
 }
 
 table {
@@ -432,5 +514,156 @@ tbody tr:hover {
 .icon-btn--danger:hover {
   background: var(--color-danger-100);
   color: var(--color-danger-600);
+}
+
+/* Mobile Card Styles */
+.mobile-cards {
+  flex-direction: column;
+  gap: 12px;
+}
+
+.program-card {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 14px;
+  background: var(--color-surface);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  text-align: left;
+}
+
+.program-card-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.program-card-meta {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-ink-500);
+}
+
+.program-card-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 700;
+  color: var(--color-ink-900);
+  line-height: 1.4;
+  word-break: break-word;
+}
+
+.program-card-grid {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px 12px;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-surface-muted);
+}
+
+.program-card-grid .full-span {
+  grid-column: 1 / -1;
+}
+
+.program-card-grid dt {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-ink-500);
+  margin-bottom: 2px;
+}
+
+.program-card-grid dd {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-900);
+  word-break: break-word;
+}
+
+.program-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  border-top: 1px solid var(--color-surface-muted);
+}
+
+.card-action-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted);
+  color: var(--color-ink-700);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.card-action-btn:hover {
+  background: var(--color-primary-100);
+  border-color: var(--color-primary-300);
+  color: var(--color-primary-700);
+}
+
+.card-action-btn--danger {
+  color: var(--color-danger-600);
+}
+
+.card-action-btn--danger:hover {
+  background: var(--color-danger-100);
+  border-color: var(--color-danger-200);
+}
+
+@media (max-width: 768px) {
+  .desktop-only {
+    display: none;
+  }
+
+  .mobile-only {
+    display: flex;
+  }
+
+  .table-card {
+    padding: var(--space-4);
+  }
+
+  .table-toolbar {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-2);
+  }
+
+  .search-box {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+
+  .filter-input {
+    min-width: 0;
+    width: 100%;
+    box-sizing: border-box;
+  }
+
+  .unit-filter {
+    grid-column: 1 / -1;
+    max-width: none;
+  }
+
+  .archive-toggle {
+    grid-column: 1 / -1;
+    padding: 4px 2px;
+  }
+}
+
+@media (max-width: 480px) {
+  .table-toolbar {
+    grid-template-columns: 1fr;
+  }
 }
 </style>

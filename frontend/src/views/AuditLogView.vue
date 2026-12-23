@@ -125,6 +125,8 @@ onMounted(loadLogs);
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
+  min-width: 0;
+  flex: 1;
 }
 
 .log-action {
@@ -134,6 +136,7 @@ onMounted(loadLogs);
   border-radius: 999px;
   background: var(--color-primary-100);
   color: var(--color-primary-700);
+  white-space: nowrap;
 }
 
 .action--delete {
@@ -155,6 +158,7 @@ onMounted(loadLogs);
 .log-detail {
   font-size: var(--text-sm);
   color: var(--color-ink-500);
+  word-break: break-word;
 }
 
 .log-meta {
@@ -165,5 +169,29 @@ onMounted(loadLogs);
   font-size: var(--text-xs);
   color: var(--color-ink-500);
   white-space: nowrap;
+}
+
+@media (max-width: 640px) {
+  .log-card {
+    padding: var(--space-4);
+  }
+
+  .log-row {
+    flex-direction: column;
+    gap: var(--space-2);
+  }
+
+  .log-main {
+    width: 100%;
+  }
+
+  .log-meta {
+    width: 100%;
+    flex-direction: row;
+    justify-content: space-between;
+    align-items: center;
+    gap: var(--space-2);
+    flex-wrap: wrap;
+  }
 }
 </style>
