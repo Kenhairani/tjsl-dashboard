@@ -16,39 +16,154 @@ const toast = useToast();
 const programs = ref([]);
 const isLoading = ref(false);
 const searchQuery = ref('');
+const selectedYear = ref('');
+const selectedStatus = ref('');
 
 const selectedProgram = ref(null);
 const showFormModal = ref(false);
 const editingItem = ref(null);
+const defaultPeriode = ref('TAHUN_1_TW_1');
 const deleteTarget = ref(null);
 
 const monitoringsByProgram = ref({});
 const loadingMonitoring = ref({});
 
+const SUSTAINABILITY_GROUPS = [
+  {
+    yearKey: 'TAHUN_1',
+    yearLabel: 'Tahun ke-1',
+    slots: [
+      { key: 'TAHUN_1_TW_1', shortLabel: 'TW 1', subLabel: 'Bulan 1–3' },
+      { key: 'TAHUN_1_TW_2', shortLabel: 'TW 2', subLabel: 'Bulan 4–6' },
+      { key: 'TAHUN_1_TW_3', shortLabel: 'TW 3', subLabel: 'Bulan 7–9' },
+      { key: 'TAHUN_1_TW_4', shortLabel: 'TW 4', subLabel: 'Bulan 10–12' },
+    ],
+  },
+  {
+    yearKey: 'TAHUN_2',
+    yearLabel: 'Tahun ke-2',
+    slots: [
+      { key: 'TAHUN_2_TW_1', shortLabel: 'TW 1', subLabel: 'Bulan 13–15' },
+      { key: 'TAHUN_2_TW_2', shortLabel: 'TW 2', subLabel: 'Bulan 16–18' },
+      { key: 'TAHUN_2_TW_3', shortLabel: 'TW 3', subLabel: 'Bulan 19–21' },
+      { key: 'TAHUN_2_TW_4', shortLabel: 'TW 4', subLabel: 'Bulan 22–24' },
+    ],
+  },
+];
+
+const SUSTAINABILITY_SLOTS = SUSTAINABILITY_GROUPS.flatMap((group) => group.slots);
+
 const periodeLabel = {
+  TAHUN_1_TW_1: 'Keberlanjutan Tahun ke-1 · Triwulan 1 (Bln 1–3)',
+  TAHUN_1_TW_2: 'Keberlanjutan Tahun ke-1 · Triwulan 2 (Bln 4–6)',
+  TAHUN_1_TW_3: 'Keberlanjutan Tahun ke-1 · Triwulan 3 (Bln 7–9)',
+  TAHUN_1_TW_4: 'Keberlanjutan Tahun ke-1 · Triwulan 4 (Bln 10–12)',
+  TAHUN_2_TW_1: 'Keberlanjutan Tahun ke-2 · Triwulan 1 (Bln 13–15)',
+  TAHUN_2_TW_2: 'Keberlanjutan Tahun ke-2 · Triwulan 2 (Bln 16–18)',
+  TAHUN_2_TW_3: 'Keberlanjutan Tahun ke-2 · Triwulan 3 (Bln 19–21)',
+  TAHUN_2_TW_4: 'Keberlanjutan Tahun ke-2 · Triwulan 4 (Bln 22–24)',
+  TAHUN_1_SEM_1: 'Keberlanjutan Tahun ke-1 · Semester 1',
+  TAHUN_1_SEM_2: 'Keberlanjutan Tahun ke-1 · Semester 2',
+  TAHUN_2_SEM_1: 'Keberlanjutan Tahun ke-2 · Semester 1',
+  TAHUN_2_SEM_2: 'Keberlanjutan Tahun ke-2 · Semester 2',
   TAHUN_INI: 'Monitoring Tahun Ini',
   TAHUN_BERIKUTNYA: 'Monitoring Tahun Berikutnya',
 };
 
+function getMonitorings(program) {
+  return monitoringsByProgram.value[program.id] || [];
+}
+
+function getSlotRecord(program, slotKey) {
+  return getMonitorings(program).find((item) => item.periode === slotKey) || null;
+}
+
+function getGroupFilledCount(program, group) {
+  return group.slots.filter((slot) => Boolean(getSlotRecord(program, slot.key))).length;
+}
+
+function getSustainabilityStats(program) {
+  const filledCount = SUSTAINABILITY_SLOTS.filter((slot) =>
+    Boolean(getSlotRecord(program, slot.key)),
+  ).length;
+
+  let status = 'BELUM';
+  if (filledCount === SUSTAINABILITY_SLOTS.length) {
+    status = 'LENGKAP';
+  } else if (filledCount > 0) {
+    status = 'SEBAGIAN';
+  }
+
+  return {
+    filledCount,
+    totalCount: SUSTAINABILITY_SLOTS.length,
+    status,
+  };
+}
+
+const availableYears = computed(() => {
+  const years = new Set(
+    programs.value.map((p) => p.tahun).filter(Boolean),
+  );
+  return Array.from(years).sort((a, b) => Number(b) - Number(a));
+});
+
+const summaryStats = computed(() => {
+  let complete = 0;
+  let partial = 0;
+  let empty = 0;
+
+  for (const program of programs.value) {
+    const { status } = getSustainabilityStats(program);
+    if (status === 'LENGKAP') complete += 1;
+    else if (status === 'SEBAGIAN') partial += 1;
+    else empty += 1;
+  }
+
+  return {
+    total: programs.value.length,
+    complete,
+    partial,
+    empty,
+  };
+});
+
 const filteredPrograms = computed(() => {
   const query = searchQuery.value.trim().toLowerCase();
 
-  if (!query) {
-    return programs.value;
-  }
-
   return programs.value.filter((program) => {
+    if (selectedYear.value && String(program.tahun) !== String(selectedYear.value)) {
+      return false;
+    }
+
+    if (selectedStatus.value) {
+      const { status } = getSustainabilityStats(program);
+      if (status !== selectedStatus.value) {
+        return false;
+      }
+    }
+
+    if (!query) return true;
+
     const title = String(program.judulProgram || '').toLowerCase();
     const jenis = String(program.jenisProgram || '').toLowerCase();
     const tahun = String(program.tahun || '').toLowerCase();
+    const unit = String(program.unitPelaksana || '').toLowerCase();
 
     return (
       title.includes(query) ||
       jenis.includes(query) ||
-      tahun.includes(query)
+      tahun.includes(query) ||
+      unit.includes(query)
     );
   });
 });
+
+function resetFilters() {
+  searchQuery.value = '';
+  selectedYear.value = '';
+  selectedStatus.value = '';
+}
 
 async function loadPrograms() {
   isLoading.value = true;
@@ -92,7 +207,6 @@ async function loadAllMonitorings() {
     programs.value.map(async (program) => {
       try {
         const response = await monitoringService.getProgramMonitorings(program.id);
-
         monitoringMap[program.id] = response.data.data || [];
       } catch (err) {
         monitoringMap[program.id] = [];
@@ -128,24 +242,40 @@ async function loadMonitorings(program) {
   }
 }
 
-function getMonitorings(program) {
-  return monitoringsByProgram.value[program.id] || [];
-}
-
 function isLoadingMonitoring(program) {
   return !!loadingMonitoring.value[program.id];
 }
 
-function openAddForm(program) {
+function getNextEmptySlot(program) {
+  const nextSlot = SUSTAINABILITY_SLOTS.find(
+    (slot) => !getSlotRecord(program, slot.key),
+  );
+  return nextSlot ? nextSlot.key : 'TAHUN_1_TW_1';
+}
+
+function openAddForm(program, periodeKey = null) {
   selectedProgram.value = program;
   editingItem.value = null;
+  defaultPeriode.value = periodeKey || getNextEmptySlot(program);
   showFormModal.value = true;
 }
 
 function openEditForm(program, item) {
   selectedProgram.value = program;
   editingItem.value = item;
+  defaultPeriode.value = item.periode || 'TAHUN_1_TW_1';
   showFormModal.value = true;
+}
+
+function handleSlotClick(program, slotKey) {
+  if (!authStore.isAdmin) return;
+
+  const existing = getSlotRecord(program, slotKey);
+  if (existing) {
+    openEditForm(program, existing);
+  } else {
+    openAddForm(program, slotKey);
+  }
 }
 
 function closeForm() {
@@ -172,7 +302,6 @@ async function confirmDelete() {
 
   try {
     await monitoringService.deleteMonitoring(deleteTarget.value.id);
-
     toast.success('Data monitoring berhasil dihapus');
 
     const program = selectedProgram.value;
@@ -185,7 +314,6 @@ async function confirmDelete() {
     toast.error(
       err.response?.data?.message || 'Gagal menghapus data monitoring',
     );
-
     deleteTarget.value = null;
   }
 }
@@ -197,24 +325,68 @@ onMounted(loadPrograms);
   <div class="page">
     <header class="page-header">
       <div>
-        <h1>Monitoring</h1>
+        <h1>Monitoring &amp; Keberlanjutan</h1>
         <p class="page-subtitle">
-          Kelola dan pantau data monitoring seluruh program TJSL.
+          Pantau pelaporan berkala keberlanjutan program TJSL Tahun ke-1 &amp; Tahun ke-2 (per 3 bulan / Triwulan).
         </p>
       </div>
     </header>
+
+    <section class="summary-grid">
+      <div class="summary-card">
+        <span class="summary-label">Total Program</span>
+        <strong class="summary-value">{{ summaryStats.total }}</strong>
+      </div>
+      <div class="summary-card summary-card--success">
+        <span class="summary-label">Keberlanjutan Lengkap (8/8)</span>
+        <strong class="summary-value">{{ summaryStats.complete }}</strong>
+      </div>
+      <div class="summary-card summary-card--warning">
+        <span class="summary-label">Sebagian Terisi (1–7)</span>
+        <strong class="summary-value">{{ summaryStats.partial }}</strong>
+      </div>
+      <div class="summary-card summary-card--danger">
+        <span class="summary-label">Belum Dimonitor</span>
+        <strong class="summary-value">{{ summaryStats.empty }}</strong>
+      </div>
+    </section>
 
     <div class="toolbar">
       <div class="search-box">
         <input
           v-model="searchQuery"
           type="text"
-          placeholder="Cari program..."
+          placeholder="Cari judul program, jenis, unit, atau tahun..."
         />
       </div>
 
-      <div class="program-count">
-        {{ filteredPrograms.length }} Program
+      <div class="filter-group">
+        <select v-model="selectedYear" class="filter-select">
+          <option value="">Semua Tahun</option>
+          <option v-for="year in availableYears" :key="year" :value="year">
+            {{ year }}
+          </option>
+        </select>
+
+        <select v-model="selectedStatus" class="filter-select">
+          <option value="">Semua Status</option>
+          <option value="LENGKAP">Lengkap (8/8)</option>
+          <option value="SEBAGIAN">Sebagian (1–7)</option>
+          <option value="BELUM">Belum Dimonitor</option>
+        </select>
+
+        <button
+          v-if="searchQuery || selectedYear || selectedStatus"
+          type="button"
+          class="btn-reset"
+          @click="resetFilters"
+        >
+          Reset
+        </button>
+
+        <div class="program-count">
+          {{ filteredPrograms.length }} Program
+        </div>
       </div>
     </div>
 
@@ -229,7 +401,7 @@ onMounted(loadPrograms);
       <div class="empty-icon">📋</div>
       <h3>Program tidak ditemukan</h3>
       <p>
-        Belum ada program yang sesuai dengan pencarian.
+        Belum ada program yang sesuai dengan filter atau pencarian.
       </p>
     </div>
 
@@ -250,6 +422,13 @@ onMounted(loadPrograms);
               >
                 {{ program.tahun }}
               </span>
+
+              <span
+                class="compliance-badge"
+                :class="`compliance-${getSustainabilityStats(program).status.toLowerCase()}`"
+              >
+                {{ getSustainabilityStats(program).filledCount }}/{{ getSustainabilityStats(program).totalCount }} Keberlanjutan
+              </span>
             </div>
 
             <div class="program-meta">
@@ -257,8 +436,12 @@ onMounted(loadPrograms);
                 {{ program.jenisProgram }}
               </span>
 
+              <span v-if="program.unitPelaksana">
+                {{ program.unitPelaksana }}
+              </span>
+
               <span>
-                {{ getMonitorings(program).length }} Data Monitoring
+                {{ getMonitorings(program).length }} Total Catatan
               </span>
             </div>
           </div>
@@ -270,6 +453,67 @@ onMounted(loadPrograms);
           >
             + Tambah Monitoring
           </button>
+        </div>
+
+        <div class="sustainability-tracker">
+          <div class="tracker-header">
+            <span class="tracker-title">
+              Jadwal Monitoring Keberlanjutan (Per 3 Bulan / Triwulan)
+            </span>
+            <span v-if="authStore.isAdmin" class="tracker-hint">
+              Klik periode untuk mengisi atau mengubah data
+            </span>
+          </div>
+
+          <div class="tracker-rows">
+            <div
+              v-for="group in SUSTAINABILITY_GROUPS"
+              :key="group.yearKey"
+              class="tracker-year-row"
+            >
+              <div class="tracker-year-label">
+                <span>{{ group.yearLabel }}</span>
+                <span class="tracker-year-count">
+                  {{ getGroupFilledCount(program, group) }}/{{ group.slots.length }}
+                </span>
+              </div>
+
+              <div class="tracker-grid">
+                <button
+                  v-for="slot in group.slots"
+                  :key="slot.key"
+                  type="button"
+                  class="slot-item"
+                  :class="{
+                    'slot-item--done': Boolean(getSlotRecord(program, slot.key)),
+                    'slot-item--clickable': authStore.isAdmin,
+                  }"
+                  :disabled="!authStore.isAdmin"
+                  @click="handleSlotClick(program, slot.key)"
+                >
+                  <div class="slot-top">
+                    <span class="slot-label">{{ slot.shortLabel }}</span>
+                    <span class="slot-status">
+                      {{
+                        getSlotRecord(program, slot.key)
+                          ? '✓ Terisi'
+                          : authStore.isAdmin
+                            ? '+ Isi'
+                            : 'Belum'
+                      }}
+                    </span>
+                  </div>
+                  <span class="slot-sub">
+                    {{
+                      getSlotRecord(program, slot.key)?.tanggalMonitoring
+                        ? formatDate(getSlotRecord(program, slot.key).tanggalMonitoring)
+                        : slot.subLabel
+                    }}
+                  </span>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
 
         <div class="program-divider"></div>
@@ -289,10 +533,9 @@ onMounted(loadPrograms);
             <span class="no-monitoring-icon">!</span>
             <div>
               <strong>Belum ada data monitoring</strong>
-              <p>Belum terdapat data monitoring untuk program ini.</p>
+              <p>Belum terdapat laporan monitoring untuk program ini.</p>
             </div>
           </div>
-
         </div>
 
         <div
@@ -384,7 +627,6 @@ onMounted(loadPrograms);
             </div>
           </div>
         </div>
-
       </div>
     </div>
 
@@ -393,6 +635,7 @@ onMounted(loadPrograms);
       :show="showFormModal"
       :program-id="selectedProgram.id"
       :editing-item="editingItem"
+      :default-periode="defaultPeriode"
       @close="closeForm"
       @saved="handleSaved"
     />
@@ -433,16 +676,58 @@ onMounted(loadPrograms);
   font-size: var(--text-sm);
 }
 
+.summary-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-4);
+}
+
+.summary-card {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-4) var(--space-5);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.summary-label {
+  font-size: var(--text-xs);
+  color: var(--color-ink-500);
+  font-weight: 500;
+}
+
+.summary-value {
+  font-size: var(--text-2xl);
+  color: var(--color-ink-900);
+  font-weight: 700;
+}
+
+.summary-card--success .summary-value {
+  color: var(--color-success-600, #16a34a);
+}
+
+.summary-card--warning .summary-value {
+  color: var(--color-warning-600, #d97706);
+}
+
+.summary-card--danger .summary-value {
+  color: var(--color-danger-600, #dc2626);
+}
+
 .toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-4);
+  gap: var(--space-3);
+  flex-wrap: wrap;
 }
 
 .search-box {
-  width: 100%;
-  max-width: 480px;
+  flex: 1;
+  min-width: 240px;
+  max-width: 420px;
 }
 
 .search-box input {
@@ -452,6 +737,38 @@ onMounted(loadPrograms);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   background: var(--color-surface);
+}
+
+.filter-group {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
+.filter-select {
+  padding: var(--space-2) var(--space-3);
+  height: 40px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  background: var(--color-surface);
+  color: var(--color-ink-700);
+}
+
+.btn-reset {
+  height: 40px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink-700);
+  font-size: var(--text-sm);
+  cursor: pointer;
+}
+
+.btn-reset:hover {
+  background: var(--color-surface-muted, #f8fafc);
 }
 
 .program-count {
@@ -491,7 +808,7 @@ onMounted(loadPrograms);
 .program-title-row {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 
@@ -512,6 +829,30 @@ onMounted(loadPrograms);
   font-weight: 600;
 }
 
+.compliance-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: var(--space-1) var(--space-3);
+  border-radius: 999px;
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.compliance-lengkap {
+  background: var(--color-success-100, #dcfce7);
+  color: var(--color-success-600, #16a34a);
+}
+
+.compliance-sebagian {
+  background: var(--color-warning-100, #fef3c7);
+  color: var(--color-warning-600, #d97706);
+}
+
+.compliance-belum {
+  background: rgba(220, 38, 38, 0.1);
+  color: var(--color-danger-600, #dc2626);
+}
+
 .program-meta {
   display: flex;
   align-items: center;
@@ -525,6 +866,143 @@ onMounted(loadPrograms);
 .program-meta span + span::before {
   content: '•';
   margin-right: var(--space-3);
+}
+
+.sustainability-tracker {
+  background: var(--color-surface-muted, #f8fafc);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tracker-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.tracker-title {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--color-ink-700);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.tracker-hint {
+  font-size: var(--text-xs);
+  color: var(--color-ink-500);
+}
+
+.tracker-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+}
+
+.tracker-year-row {
+  display: grid;
+  grid-template-columns: 112px 1fr;
+  align-items: center;
+  gap: var(--space-3);
+}
+
+.tracker-year-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--color-ink-700);
+}
+
+.tracker-year-count {
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-ink-600, #475569);
+}
+
+.tracker-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: var(--space-2);
+}
+
+.slot-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 10px 12px;
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  text-align: left;
+  width: 100%;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.slot-item--clickable {
+  cursor: pointer;
+}
+
+.slot-item--clickable:hover {
+  border-color: var(--color-primary-600);
+  background: var(--color-primary-50, #f0f9ff);
+}
+
+.slot-item--done {
+  border-style: solid;
+  border-color: rgba(22, 163, 74, 0.35);
+  background: rgba(22, 163, 74, 0.06);
+}
+
+.slot-item--done.slot-item--clickable:hover {
+  border-color: var(--color-success-600, #16a34a);
+  background: rgba(22, 163, 74, 0.11);
+}
+
+.slot-item:disabled {
+  cursor: default;
+}
+
+.slot-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.slot-label {
+  font-size: var(--text-xs);
+  font-weight: 700;
+  color: var(--color-ink-900);
+}
+
+.slot-status {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-ink-500);
+}
+
+.slot-item--done .slot-status {
+  color: var(--color-success-600, #16a34a);
+}
+
+.slot-sub {
+  font-size: 11px;
+  color: var(--color-ink-500);
 }
 
 .program-divider {
@@ -546,21 +1024,6 @@ onMounted(loadPrograms);
 
 .btn-primary:hover {
   opacity: 0.9;
-}
-
-.btn-outline {
-  padding: var(--space-2) var(--space-4);
-  background: transparent;
-  color: var(--color-primary-600);
-  border: 1px solid var(--color-primary-600);
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.btn-outline:hover {
-  background: var(--color-primary-100);
 }
 
 .monitoring-list {
@@ -755,6 +1218,18 @@ onMounted(loadPrograms);
   color: var(--color-ink-500);
 }
 
+@media (max-width: 960px) {
+  .summary-grid,
+  .tracker-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tracker-year-row {
+    grid-template-columns: 1fr;
+    gap: var(--space-2);
+  }
+}
+
 @media (max-width: 768px) {
   .program-header {
     flex-direction: column;
@@ -767,10 +1242,6 @@ onMounted(loadPrograms);
 
   .search-box {
     max-width: none;
-  }
-
-  .program-count {
-    align-self: flex-start;
   }
 
   .card-header,
@@ -791,10 +1262,12 @@ onMounted(loadPrograms);
   .no-monitoring-status {
     align-items: flex-start;
   }
+}
 
-  .no-monitoring .btn-outline {
-    width: 100%;
+@media (max-width: 520px) {
+  .summary-grid,
+  .tracker-grid {
+    grid-template-columns: 1fr;
   }
-
 }
 </style>
