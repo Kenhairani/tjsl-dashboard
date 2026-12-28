@@ -3,6 +3,17 @@ const { success, error: sendError } = require('../utils/apiResponse');
 const asyncHandler = require('../utils/asyncHandler');
 const { calculateProgramStatus, ensureDocumentChecklist, refreshProgramStatus } = require('../services/programStatus.service');
 
+function parseProgramId(rawId) {
+  const num = Number(rawId);
+  return Number.isInteger(num) && num >= 1 ? num : null;
+}
+
+function parseOptionalNumber(value) {
+  if (value === '' || value === null || value === undefined) return null;
+  const num = Number(value);
+  return Number.isNaN(num) ? null : num;
+}
+
 const getPrograms = asyncHandler(async (req, res) => {
   const {
     search, tahun, jenis, status, unit, page = 1, limit = 10,
@@ -13,17 +24,29 @@ const getPrograms = asyncHandler(async (req, res) => {
 
   const where = { isArchived: req.query.includeArchived === 'true' ? undefined : false };
 
-  if (search) {
+  if (search && String(search).trim()) {
+    const keyword = String(search).trim();
     where.OR = [
-      { judulProgram: { contains: search } },
-      { noSurat: { contains: search } },
-      { lembagaPemohon: { contains: search } },
+      { judulProgram: { contains: keyword } },
+      { noSurat: { contains: keyword } },
+      { lembagaPemohon: { contains: keyword } },
     ];
   }
 
-  if (tahun) where.tahun = parseInt(tahun, 10);
-  if (jenis) where.jenisProgram = jenis;
-  if (unit) where.unitPelaksana = unit;
+  if (tahun) {
+    const parsedTahun = parseInt(String(tahun).trim(), 10);
+    if (!Number.isNaN(parsedTahun)) {
+      where.tahun = parsedTahun;
+    }
+  }
+
+  if (jenis && String(jenis).trim()) {
+    where.jenisProgram = { contains: String(jenis).trim() };
+  }
+
+  if (unit && String(unit).trim()) {
+    where.unitPelaksana = { contains: String(unit).trim() };
+  }
 
   if (status === 'LENGKAP') {
     where.statusProgram = 'LENGKAP';
@@ -31,7 +54,9 @@ const getPrograms = asyncHandler(async (req, res) => {
     where.statusProgram = { contains: 'BELUM LENGKAP' };
   }
 
-  if (req.query.statusPengajuan) where.statusPengajuan = req.query.statusPengajuan;
+  if (req.query.statusPengajuan && String(req.query.statusPengajuan).trim()) {
+    where.statusPengajuan = String(req.query.statusPengajuan).trim();
+  }
 
   const [total, programs] = await Promise.all([
     prisma.program.count({ where }),
@@ -52,15 +77,30 @@ const getPrograms = asyncHandler(async (req, res) => {
     page: pageNum,
     limit: limitNum,
     total,
-    totalPages: Math.ceil(total / limitNum),
+    totalPages: Math.max(Math.ceil(total / limitNum), 1),
   });
 });
 
 const getProgramById = asyncHandler(async (req, res) => {
-  const { id } = req.params;
+  const programId = parseProgramId(req.params.id);
+  if (!programId) {
+    return sendError(res, 400, 'ID program tidak valid');
+  }
 
   const program = await prisma.program.findUnique({
-    where: { id: Number(id) },
+    where: { id: programId },
+    select: { id: true },
+  });
+
+  if (!program) {
+    return sendError(res, 404, 'Program tidak ditemukan');
+  }
+
+  await ensureDocumentChecklist(programId);
+  await refreshProgramStatus(programId);
+
+  const refreshed = await prisma.program.findUnique({
+    where: { id: programId },
     include: {
       applicant: true,
       proposal: true,
@@ -72,24 +112,6 @@ const getProgramById = asyncHandler(async (req, res) => {
         include: { petugas: { select: { id: true, name: true } } },
         orderBy: { tanggalMonitoring: 'desc' },
       },
-      createdBy: { select: { id: true, name: true, email: true } },
-    },
-  });
-
-  if (!program) {
-    return sendError(res, 404, 'Program tidak ditemukan');
-  }
-
-  await ensureDocumentChecklist(Number(id));
-
-  await refreshProgramStatus(Number(id));
-
-  const refreshed = await prisma.program.findUnique({
-    where: { id: Number(id) },
-    include: {
-      applicant: true, proposal: true, request: true, impactEvaluation: true, signature: true,
-      documents: { include: { documentType: true }, orderBy: { documentType: { urutan: 'asc' } } },
-      monitorings: { include: { petugas: { select: { id: true, name: true } } }, orderBy: { tanggalMonitoring: 'desc' } },
       createdBy: { select: { id: true, name: true, email: true } },
     },
   });
@@ -115,9 +137,9 @@ const createProgram = asyncHandler(async (req, res) => {
       kegiatanUtama,
       subKegiatanUtama,
       satuanUkur,
-      jumlahOutput: jumlahOutput ? Number(jumlahOutput) : null,
-      pmLakiLaki: pmLakiLaki ? Number(pmLakiLaki) : null,
-      pmPerempuan: pmPerempuan ? Number(pmPerempuan) : null,
+      jumlahOutput: parseOptionalNumber(jumlahOutput),
+      pmLakiLaki: parseOptionalNumber(pmLakiLaki),
+      pmPerempuan: parseOptionalNumber(pmPerempuan),
       lembagaPemohon,
       bulanRealisasi,
       createdById: req.user.id,
@@ -141,9 +163,12 @@ const createProgram = asyncHandler(async (req, res) => {
 });
 
 const updateProgram = asyncHandler(async (req, res) => {
-  const { id } = req.params;
+  const programId = parseProgramId(req.params.id);
+  if (!programId) {
+    return sendError(res, 400, 'ID program tidak valid');
+  }
 
-  const existing = await prisma.program.findUnique({ where: { id: Number(id) } });
+  const existing = await prisma.program.findUnique({ where: { id: programId } });
   if (!existing) {
     return sendError(res, 404, 'Program tidak ditemukan');
   }
@@ -160,13 +185,13 @@ const updateProgram = asyncHandler(async (req, res) => {
   for (const field of allowedFields) {
     if (req.body[field] !== undefined) {
       dataToUpdate[field] = numericFields.has(field)
-        ? (req.body[field] === '' || req.body[field] === null ? null : Number(req.body[field]))
+        ? parseOptionalNumber(req.body[field])
         : req.body[field];
     }
   }
 
   const updated = await prisma.program.update({
-    where: { id: Number(id) },
+    where: { id: programId },
     data: dataToUpdate,
   });
 
@@ -184,28 +209,50 @@ const updateProgram = asyncHandler(async (req, res) => {
 });
 
 const archiveProgram = asyncHandler(async (req, res) => {
-  const { id } = req.params;
-  if (!Number.isInteger(Number(id)) || Number(id) < 1) return sendError(res, 400, 'ID program tidak valid');
-  const existing = await prisma.program.findUnique({ where: { id: Number(id) } });
-  if (!existing) return sendError(res, 404, 'Program tidak ditemukan');
-  const archived = req.body.archived !== false;
-  const updated = await prisma.program.update({ where: { id: Number(id) }, data: { isArchived: archived } });
-  await prisma.auditLog.create({ data: { userId: req.user.id, action: 'UPDATE', entity: 'Program', entityId: updated.id, detail: `${archived ? 'Mengarsipkan' : 'Memulihkan'} program: ${updated.judulProgram}` } });
-  return success(res, 200, `Program berhasil ${archived ? 'diarsipkan' : 'dipulihkan'}`, updated);
-});
+  const programId = parseProgramId(req.params.id);
+  if (!programId) {
+    return sendError(res, 400, 'ID program tidak valid');
+  }
 
-const recalculateStatus = asyncHandler(async (req, res) => {
-  const { id } = req.params;
-
-  const existing = await prisma.program.findUnique({ where: { id: Number(id) } });
+  const existing = await prisma.program.findUnique({ where: { id: programId } });
   if (!existing) {
     return sendError(res, 404, 'Program tidak ditemukan');
   }
 
-  const { statusProgram } = await calculateProgramStatus(Number(id));
+  const archived = req.body.archived !== false;
+  const updated = await prisma.program.update({
+    where: { id: programId },
+    data: { isArchived: archived },
+  });
+
+  await prisma.auditLog.create({
+    data: {
+      userId: req.user.id,
+      action: 'UPDATE',
+      entity: 'Program',
+      entityId: updated.id,
+      detail: `${archived ? 'Mengarsipkan' : 'Memulihkan'} program: ${updated.judulProgram}`,
+    },
+  });
+
+  return success(res, 200, `Program berhasil ${archived ? 'diarsipkan' : 'dipulihkan'}`, updated);
+});
+
+const recalculateStatus = asyncHandler(async (req, res) => {
+  const programId = parseProgramId(req.params.id);
+  if (!programId) {
+    return sendError(res, 400, 'ID program tidak valid');
+  }
+
+  const existing = await prisma.program.findUnique({ where: { id: programId } });
+  if (!existing) {
+    return sendError(res, 404, 'Program tidak ditemukan');
+  }
+
+  const { statusProgram } = await calculateProgramStatus(programId);
 
   const updated = await prisma.program.update({
-    where: { id: Number(id) },
+    where: { id: programId },
     data: { statusProgram },
   });
 
