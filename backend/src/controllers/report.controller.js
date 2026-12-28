@@ -6,12 +6,25 @@ const asyncHandler = require('../utils/asyncHandler');
 function buildReportWhere(query) {
   const { tahun, jenis, status, statusPengajuan, unitPelaksana } = query;
   const where = { isArchived: false };
-  if (tahun) where.tahun = parseInt(tahun, 10);
-  if (jenis) where.jenisProgram = jenis;
+
+  if (tahun) {
+    const parsedTahun = parseInt(String(tahun).trim(), 10);
+    if (!Number.isNaN(parsedTahun)) {
+      where.tahun = parsedTahun;
+    }
+  }
+  if (jenis && String(jenis).trim()) {
+    where.jenisProgram = { contains: String(jenis).trim() };
+  }
   if (status === 'LENGKAP') where.statusProgram = 'LENGKAP';
   if (status === 'BELUM_LENGKAP') where.statusProgram = { contains: 'BELUM LENGKAP' };
-  if (statusPengajuan) where.statusPengajuan = statusPengajuan;
-  if (unitPelaksana) where.unitPelaksana = unitPelaksana;
+  if (statusPengajuan && String(statusPengajuan).trim()) {
+    where.statusPengajuan = String(statusPengajuan).trim();
+  }
+  if (unitPelaksana && String(unitPelaksana).trim()) {
+    where.unitPelaksana = { contains: String(unitPelaksana).trim() };
+  }
+
   return where;
 }
 
@@ -176,10 +189,10 @@ const exportExcel = asyncHandler(async (req, res) => {
       tahunPersetujuan: p.proposal?.tahunPersetujuan ?? '',
       namaPemohon: p.applicant?.namaPemohon || '',
       alamatPemohon: p.applicant?.alamat || '',
-      npwp: p.applicant?.npwp || '',
-      telepon: p.applicant?.telepon || '',
+      npwp: p.applicant?.npwp ? String(p.applicant.npwp) : '',
+      telepon: p.applicant?.telepon ? String(p.applicant.telepon) : '',
       penanggungJawab: p.applicant?.penanggungJawab || '',
-      nik: p.applicant?.nik || '',
+      nik: p.applicant?.nik ? String(p.applicant.nik) : '',
       jabatanPj: p.applicant?.jabatanPj || '',
       jumlahUsulanBantuan: p.request?.jumlahUsulanBantuan ?? '',
       uraianPermohonan: p.request?.uraianPermohonan || '',
@@ -210,6 +223,9 @@ const exportExcel = asyncHandler(async (req, res) => {
   }
   for (const key of ['tanggalProposal', 'tanggalPersetujuan', 'tanggalTtd']) {
     sheet.getColumn(key).numFmt = 'dd mmmm yyyy';
+  }
+  for (const key of ['npwp', 'telepon', 'nik']) {
+    sheet.getColumn(key).numFmt = '@';
   }
 
   sheet.eachRow((row, rowNumber) => {

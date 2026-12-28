@@ -13,22 +13,67 @@ const toast = useToast();
 const isSubmitting = ref(false);
 
 const form = reactive({
-  namaPemohon: '', alamat: '', npwp: '', telepon: '', penanggungJawab: '', nik: '', jabatanPj: '',
+  namaPemohon: '',
+  alamat: '',
+  npwp: '',
+  telepon: '',
+  penanggungJawab: '',
+  nik: '',
+  jabatanPj: '',
 });
+
+function handleNikInput(event) {
+  form.nik = event.target.value.replace(/\D/g, '').slice(0, 16);
+}
+
+function handlePhoneInput(event) {
+  form.telepon = event.target.value.replace(/[^0-9+\-\s]/g, '').slice(0, 20);
+}
+
+function handleNpwpInput(event) {
+  form.npwp = event.target.value.replace(/[^0-9.\-]/g, '').slice(0, 20);
+}
 
 watch(
   () => props.program,
   (p) => {
     const source = p.applicant || {};
-    Object.keys(form).forEach((key) => { form[key] = source[key] || ''; });
+    Object.keys(form).forEach((key) => {
+      form[key] = source[key] != null ? String(source[key]) : '';
+    });
   },
   { immediate: true },
 );
 
 async function handleSubmit() {
+  const payload = Object.fromEntries(
+    Object.entries(form).map(([k, v]) => [k, String(v).trim()]),
+  );
+
+  if (payload.nik && !/^\d{16}$/.test(payload.nik)) {
+    toast.error('NIK harus terdiri dari 16 digit angka');
+    return;
+  }
+
+  if (payload.telepon) {
+    const digits = payload.telepon.replace(/\D/g, '');
+    if (digits.length < 8 || digits.length > 15) {
+      toast.error('Nomor telepon harus terdiri dari 8–15 digit angka');
+      return;
+    }
+  }
+
+  if (payload.npwp) {
+    const digits = payload.npwp.replace(/\D/g, '');
+    if (digits.length !== 15 && digits.length !== 16) {
+      toast.error('NPWP harus terdiri dari 15 atau 16 digit angka');
+      return;
+    }
+  }
+
   isSubmitting.value = true;
   try {
-    await programDetailService.saveApplicant(props.program.id, form);
+    await programDetailService.saveApplicant(props.program.id, payload);
     toast.success('Data pemohon berhasil disimpan');
     emit('saved');
   } catch (err) {
@@ -52,11 +97,27 @@ async function handleSubmit() {
       </label>
       <label class="field">
         <span class="field-label">NPWP</span>
-        <input v-model="form.npwp" type="text" :disabled="!isAdmin || isSubmitting" />
+        <input
+          :value="form.npwp"
+          type="text"
+          inputmode="numeric"
+          maxlength="20"
+          placeholder="mis. 00.119.710.2-301.000"
+          :disabled="!isAdmin || isSubmitting"
+          @input="handleNpwpInput"
+        />
       </label>
       <label class="field">
         <span class="field-label">Telepon</span>
-        <input v-model="form.telepon" type="text" :disabled="!isAdmin || isSubmitting" />
+        <input
+          :value="form.telepon"
+          type="text"
+          inputmode="tel"
+          maxlength="20"
+          placeholder="mis. 081234567890"
+          :disabled="!isAdmin || isSubmitting"
+          @input="handlePhoneInput"
+        />
       </label>
       <label class="field">
         <span class="field-label">Penanggung Jawab</span>
@@ -64,7 +125,15 @@ async function handleSubmit() {
       </label>
       <label class="field">
         <span class="field-label">NIK</span>
-        <input v-model="form.nik" type="text" :disabled="!isAdmin || isSubmitting" />
+        <input
+          :value="form.nik"
+          type="text"
+          inputmode="numeric"
+          maxlength="16"
+          placeholder="16 digit angka"
+          :disabled="!isAdmin || isSubmitting"
+          @input="handleNikInput"
+        />
       </label>
       <label class="field">
         <span class="field-label">Jabatan PJ</span>

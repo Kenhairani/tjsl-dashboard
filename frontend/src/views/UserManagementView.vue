@@ -1,10 +1,12 @@
 <script setup>
 import { ref, reactive, onMounted } from 'vue';
+import { useAuthStore } from '../stores/auth';
 import { useToast } from '../composables/useToast';
 import userService from '../services/user.service';
 import { formatDate } from '../utils/format';
 import ConfirmDialog from '../components/common/ConfirmDialog.vue';
 
+const authStore = useAuthStore();
 const toast = useToast();
 const users = ref([]);
 const isLoading = ref(true);
@@ -17,6 +19,10 @@ const createdResult = ref(null);
 const statusTarget = ref(null);
 const resetTarget = ref(null);
 const resetResult = ref(null);
+
+function isCurrentUser(user) {
+  return authStore.user?.id === user.id;
+}
 
 async function loadUsers() {
   isLoading.value = true;
@@ -31,14 +37,20 @@ async function loadUsers() {
 }
 
 async function handleCreateUser() {
-  if (!newUser.name.trim() || !newUser.email.trim()) {
+  const payload = {
+    name: newUser.name.trim(),
+    email: newUser.email.trim(),
+    role: newUser.role,
+  };
+
+  if (!payload.name || !payload.email) {
     toast.error('Nama dan email wajib diisi');
     return;
   }
 
   isSubmitting.value = true;
   try {
-    const response = await userService.createUser(newUser);
+    const response = await userService.createUser(payload);
     createdResult.value = response.data.data;
     showCreateForm.value = false;
     newUser.name = '';
@@ -52,7 +64,21 @@ async function handleCreateUser() {
   }
 }
 
-function askStatus(user) { statusTarget.value = user; }
+function askStatus(user) {
+  if (isCurrentUser(user)) {
+    toast.error('Anda tidak dapat menonaktifkan akun sendiri');
+    return;
+  }
+  statusTarget.value = user;
+}
+
+function askReset(user) {
+  if (isCurrentUser(user)) {
+    toast.error('Gunakan menu Ubah Password untuk mengganti password akun sendiri');
+    return;
+  }
+  resetTarget.value = user;
+}
 
 async function confirmStatus() {
   if (!statusTarget.value) return;
@@ -74,6 +100,7 @@ async function confirmReset() {
     const response = await userService.resetPassword(resetTarget.value.id);
     resetResult.value = { user: resetTarget.value, temporaryPassword: response.data.data.temporaryPassword };
     resetTarget.value = null;
+    loadUsers();
   } catch (err) {
     toast.error(err.response?.data?.message || 'Gagal mereset password');
     resetTarget.value = null;
@@ -81,8 +108,12 @@ async function confirmReset() {
 }
 
 async function copyResetPassword() {
-  try { await navigator.clipboard.writeText(resetResult.value.temporaryPassword); toast.success('Password berhasil disalin'); }
-  catch (err) { toast.error('Gagal menyalin password'); }
+  try {
+    await navigator.clipboard.writeText(resetResult.value.temporaryPassword);
+    toast.success('Password berhasil disalin');
+  } catch (err) {
+    toast.error('Gagal menyalin password');
+  }
 }
 
 async function copyPassword() {
@@ -130,7 +161,10 @@ onMounted(loadUsers);
                 <td colspan="7" class="state-text">Belum ada pengguna terdaftar.</td>
               </tr>
               <tr v-for="u in users" :key="u.id">
-                <td>{{ u.name }}</td>
+                <td>
+                  {{ u.name }}
+                  <span v-if="isCurrentUser(u)" class="self-badge">Anda</span>
+                </td>
                 <td>{{ u.email }}</td>
                 <td>
                   <span class="role-badge" :class="u.role === 'ADMIN' ? 'role--admin' : 'role--user'">{{ u.role }}</span>
@@ -143,11 +177,12 @@ onMounted(loadUsers);
                 <td>{{ u.mustChangePassword ? 'Ya' : 'Tidak' }}</td>
                 <td>{{ formatDate(u.createdAt) }}</td>
                 <td>
-                  <div class="action-stack">
+                  <span v-if="isCurrentUser(u)" class="self-note">Akun aktif Anda</span>
+                  <div v-else class="action-stack">
                     <button class="link-btn" :class="u.isActive ? 'link-btn--danger' : 'link-btn--success'" @click="askStatus(u)">
                       {{ u.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
                     </button>
-                    <button class="link-btn" @click="resetTarget = u">Reset Password</button>
+                    <button class="link-btn" @click="askReset(u)">Reset Password</button>
                   </div>
                 </td>
               </tr>
@@ -172,7 +207,10 @@ onMounted(loadUsers);
             </div>
 
             <div class="user-card-identity">
-              <h3 class="user-card-name">{{ u.name }}</h3>
+              <h3 class="user-card-name">
+                {{ u.name }}
+                <span v-if="isCurrentUser(u)" class="self-badge">Anda</span>
+              </h3>
               <p class="user-card-email">{{ u.email }}</p>
             </div>
 
@@ -188,16 +226,19 @@ onMounted(loadUsers);
             </dl>
 
             <div class="user-card-actions">
-              <button
-                class="card-action-btn"
-                :class="u.isActive ? 'card-action-btn--danger' : 'card-action-btn--success'"
-                @click="askStatus(u)"
-              >
-                {{ u.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
-              </button>
-              <button class="card-action-btn" @click="resetTarget = u">
-                Reset Password
-              </button>
+              <span v-if="isCurrentUser(u)" class="self-note">Akun aktif Anda</span>
+              <template v-else>
+                <button
+                  class="card-action-btn"
+                  :class="u.isActive ? 'card-action-btn--danger' : 'card-action-btn--success'"
+                  @click="askStatus(u)"
+                >
+                  {{ u.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
+                </button>
+                <button class="card-action-btn" @click="askReset(u)">
+                  Reset Password
+                </button>
+              </template>
             </div>
           </article>
         </div>
@@ -391,6 +432,24 @@ th {
 td {
   padding: var(--space-3);
   border-bottom: 1px solid var(--color-border);
+}
+
+.self-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 7px;
+  font-size: 11px;
+  font-weight: 600;
+  border-radius: 999px;
+  background: var(--color-ink-100, #e5e7eb);
+  color: var(--color-ink-700);
+  vertical-align: middle;
+}
+
+.self-note {
+  font-size: var(--text-xs);
+  color: var(--color-ink-500);
+  font-style: italic;
 }
 
 .role-badge {
