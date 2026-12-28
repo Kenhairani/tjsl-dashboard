@@ -19,6 +19,10 @@ const searchQuery = ref('');
 const selectedYear = ref('');
 const selectedStatus = ref('');
 
+const hasActiveFilters = computed(() => Boolean(
+  searchQuery.value.trim() || selectedYear.value || selectedStatus.value
+));
+
 const selectedProgram = ref(null);
 const showFormModal = ref(false);
 const editingItem = ref(null);
@@ -353,6 +357,10 @@ onMounted(loadPrograms);
 
     <div class="toolbar">
       <div class="search-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8" />
+          <path d="M21 21l-4.3-4.3" />
+        </svg>
         <input
           v-model="searchQuery"
           type="text"
@@ -376,9 +384,9 @@ onMounted(loadPrograms);
         </select>
 
         <button
-          v-if="searchQuery || selectedYear || selectedStatus"
           type="button"
           class="btn-reset"
+          :disabled="!hasActiveFilters"
           @click="resetFilters"
         >
           Reset
@@ -717,26 +725,43 @@ onMounted(loadPrograms);
 }
 
 .toolbar {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: 14px;
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: var(--space-3);
   flex-wrap: wrap;
 }
 
 .search-box {
-  flex: 1;
-  min-width: 240px;
-  max-width: 420px;
+  flex: 1 1 240px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface);
+  color: var(--color-ink-500);
+}
+
+.search-box:focus-within {
+  border-color: var(--color-primary-500);
 }
 
 .search-box input {
   width: 100%;
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  padding: 9px 0;
   font-size: var(--text-sm);
-  background: var(--color-surface);
+  color: var(--color-ink-900);
+}
+
+.search-box input:focus {
+  outline: none;
 }
 
 .filter-group {
@@ -748,7 +773,7 @@ onMounted(loadPrograms);
 
 .filter-select {
   padding: var(--space-2) var(--space-3);
-  height: 40px;
+  height: 38px;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
@@ -757,18 +782,24 @@ onMounted(loadPrograms);
 }
 
 .btn-reset {
-  height: 40px;
+  height: 38px;
   padding: 0 var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
-  background: var(--color-surface);
+  background: var(--color-surface-muted, #f8fafc);
   color: var(--color-ink-700);
   font-size: var(--text-sm);
+  font-weight: 600;
   cursor: pointer;
 }
 
-.btn-reset:hover {
-  background: var(--color-surface-muted, #f8fafc);
+.btn-reset:hover:not(:disabled) {
+  background: var(--color-surface);
+}
+
+.btn-reset:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .program-count {
@@ -1238,10 +1269,6 @@ onMounted(loadPrograms);
   .toolbar {
     flex-direction: column;
     align-items: stretch;
-  }
-
-  .search-box {
-    max-width: none;
   }
 
   .card-header,

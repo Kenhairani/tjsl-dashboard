@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { publicationService } from '../services/publication.service';
@@ -40,6 +40,10 @@ const filters = reactive({
   sourceType: '',
 });
 
+const hasActiveFilters = computed(() => Boolean(
+  filters.search.trim() || filters.tahun || filters.grup || filters.sourceType
+));
+
 // State Modal Quick Upload (Admin)
 const showModal = ref(false);
 const submitting = ref(false);
@@ -56,10 +60,12 @@ const uploadForm = reactive({
 });
 
 let searchTimer = null;
+let successTimer = null;
 
 function showSuccess(msg) {
+  clearTimeout(successTimer);
   successMessage.value = msg;
-  setTimeout(() => {
+  successTimer = setTimeout(() => {
     successMessage.value = '';
   }, 4000);
 }
@@ -109,7 +115,13 @@ function handleSearchInput() {
   }, 350);
 }
 
+function handleDropdownChange() {
+  clearTimeout(searchTimer);
+  fetchPublications(1);
+}
+
 function resetFilters() {
+  clearTimeout(searchTimer);
   filters.search = '';
   filters.tahun = '';
   filters.grup = '';
@@ -228,6 +240,11 @@ async function submitUpload() {
 onMounted(() => {
   fetchPublications(1);
 });
+
+onBeforeUnmount(() => {
+  clearTimeout(searchTimer);
+  clearTimeout(successTimer);
+});
 </script>
 
 <template>
@@ -278,18 +295,23 @@ onMounted(() => {
 
     <!-- Filter Bar -->
     <div class="filter-card">
-      <input
-        v-model="filters.search"
-        type="text"
-        class="input-control search-input"
-        placeholder="Cari judul program, pemohon, atau unit pelaksana..."
-        @input="handleSearchInput"
-      />
+      <div class="search-box">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8" />
+          <path d="M21 21l-4.3-4.3" />
+        </svg>
+        <input
+          v-model="filters.search"
+          type="text"
+          placeholder="Cari judul program, pemohon, atau unit pelaksana..."
+          @input="handleSearchInput"
+        />
+      </div>
 
       <select
         v-model="filters.tahun"
         class="input-control"
-        @change="fetchPublications(1)"
+        @change="handleDropdownChange"
       >
         <option value="">Semua Tahun</option>
         <option v-for="yr in availableYears" :key="yr" :value="yr">
@@ -300,7 +322,7 @@ onMounted(() => {
       <select
         v-model="filters.grup"
         class="input-control"
-        @change="fetchPublications(1)"
+        @change="handleDropdownChange"
       >
         <option value="">Semua Kategori</option>
         <option value="DOKUMENTASI">Dokumentasi</option>
@@ -311,14 +333,19 @@ onMounted(() => {
       <select
         v-model="filters.sourceType"
         class="input-control"
-        @change="fetchPublications(1)"
+        @change="handleDropdownChange"
       >
         <option value="">Semua Sumber</option>
         <option value="FILE">File Upload</option>
         <option value="LINK">Link Eksternal</option>
       </select>
 
-      <button type="button" class="btn-secondary" @click="resetFilters">
+      <button
+        type="button"
+        class="btn-secondary"
+        :disabled="!hasActiveFilters"
+        @click="resetFilters"
+      >
         Reset
       </button>
     </div>
@@ -329,10 +356,16 @@ onMounted(() => {
     </div>
 
     <div v-else-if="items.length === 0" class="state-box">
-      <strong>Belum ada dokumentasi atau publikasi yang tersedia.</strong>
-      <p>
-        Unggah berkas dokumentasi/publikasi melalui tombol <b>+ Tambah Dokumentasi</b> atau dari halaman detail program.
-      </p>
+      <template v-if="hasActiveFilters">
+        <strong>Tidak ada dokumentasi yang cocok dengan filter ini.</strong>
+        <p>Coba ubah kata kunci pencarian atau klik tombol <b>Reset</b> untuk menampilkan semua berkas.</p>
+      </template>
+      <template v-else>
+        <strong>Belum ada dokumentasi atau publikasi yang tersedia.</strong>
+        <p>
+          Unggah berkas dokumentasi/publikasi melalui tombol <b>+ Tambah Dokumentasi</b> atau dari halaman detail program.
+        </p>
+      </template>
     </div>
 
     <div v-else class="gallery-grid">
@@ -550,6 +583,35 @@ onMounted(() => {
   align-items: center;
 }
 
+.search-box {
+  flex: 1 1 240px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid #D3E4DA;
+  border-radius: 9px;
+  background: #ffffff;
+  color: #5B7F70;
+}
+
+.search-box:focus-within {
+  border-color: #1B7F5C;
+}
+
+.search-box input {
+  border: none;
+  background: transparent;
+  padding: 9px 0;
+  font-size: 13px;
+  color: #1F3B30;
+  width: 100%;
+}
+
+.search-box input:focus {
+  outline: none;
+}
+
 .input-control {
   padding: 9px 12px;
   border: 1px solid #D3E4DA;
@@ -557,10 +619,6 @@ onMounted(() => {
   font-size: 13px;
   color: #1F3B30;
   background: #ffffff;
-}
-
-.search-input {
-  flex: 1 1 240px;
 }
 
 .gallery-grid {
@@ -679,6 +737,11 @@ onMounted(() => {
   font-size: 13px;
   font-weight: 600;
   cursor: pointer;
+}
+
+.btn-secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .btn-outline {

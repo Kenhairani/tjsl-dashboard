@@ -1,5 +1,5 @@
 <script setup>
-import { ref, reactive, onMounted, watch } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount, watch } from 'vue';
 import { useRouter, useRoute } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import { useToast } from '../composables/useToast';
@@ -28,17 +28,30 @@ const filters = reactive({
 });
 
 const archiveTarget = ref(null);
-let searchDebounceTimer = null;
+let filterDebounceTimer = null;
+
+function handleYearInput(event) {
+  filters.tahun = event.target.value.replace(/\D/g, '').slice(0, 4);
+}
+
+function clearUnitFilter() {
+  filters.unit = '';
+  if (route.query.unit) {
+    const nextQuery = { ...route.query };
+    delete nextQuery.unit;
+    router.replace({ query: nextQuery });
+  }
+}
 
 async function loadPrograms() {
   isLoadingTable.value = true;
   try {
     const params = { page: meta.page, limit: meta.limit };
-    if (filters.search) params.search = filters.search;
-    if (filters.tahun) params.tahun = filters.tahun;
-    if (filters.jenis) params.jenis = filters.jenis;
+    if (filters.search.trim()) params.search = filters.search.trim();
+    if (filters.tahun.trim()) params.tahun = filters.tahun.trim();
+    if (filters.jenis.trim()) params.jenis = filters.jenis.trim();
     if (filters.status) params.status = filters.status;
-    if (filters.unit) params.unit = filters.unit;
+    if (filters.unit.trim()) params.unit = filters.unit.trim();
     if (filters.includeArchived) params.includeArchived = 'true';
 
     const response = await programService.getPrograms(params);
@@ -51,12 +64,16 @@ async function loadPrograms() {
   }
 }
 
-watch(() => filters.search, () => {
-  clearTimeout(searchDebounceTimer);
-  searchDebounceTimer = setTimeout(() => { meta.page = 1; loadPrograms(); }, 400);
+watch([() => filters.search, () => filters.tahun, () => filters.jenis], () => {
+  clearTimeout(filterDebounceTimer);
+  filterDebounceTimer = setTimeout(() => {
+    meta.page = 1;
+    loadPrograms();
+  }, 400);
 });
 
-watch([() => filters.tahun, () => filters.jenis, () => filters.status, () => filters.unit, () => filters.includeArchived], () => {
+watch([() => filters.status, () => filters.unit, () => filters.includeArchived], () => {
+  clearTimeout(filterDebounceTimer);
   meta.page = 1;
   loadPrograms();
 });
@@ -95,6 +112,7 @@ async function confirmArchive() {
 }
 
 onMounted(loadPrograms);
+onBeforeUnmount(() => clearTimeout(filterDebounceTimer));
 </script>
 
 <template>
@@ -116,11 +134,19 @@ onMounted(loadPrograms);
           <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8" /><path d="M21 21l-4.3-4.3" /></svg>
           <input v-model="filters.search" type="text" placeholder="Cari judul program, no surat, atau lembaga pemohon..." />
         </div>
-        <input v-model="filters.tahun" type="number" class="filter-input" placeholder="Tahun" />
+        <input
+          :value="filters.tahun"
+          type="text"
+          inputmode="numeric"
+          maxlength="4"
+          class="filter-input"
+          placeholder="Tahun"
+          @input="handleYearInput"
+        />
         <input v-model="filters.jenis" type="text" class="filter-input" placeholder="Jenis Program" />
         <div v-if="filters.unit" class="unit-filter">
           <span>Unit: {{ filters.unit }}</span>
-          <button type="button" title="Hapus filter unit" @click="filters.unit = ''">×</button>
+          <button type="button" title="Hapus filter unit" @click="clearUnitFilter">×</button>
         </div>
         <select v-model="filters.status" class="filter-input">
           <option value="">Semua Status</option>

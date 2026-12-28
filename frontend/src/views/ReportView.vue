@@ -1,5 +1,5 @@
 <script setup>
-import { reactive, ref, onMounted } from 'vue';
+import { computed, reactive, ref, watch, onMounted, onBeforeUnmount } from 'vue';
 import { useToast } from '../composables/useToast';
 import reportService from '../services/report.service';
 import { formatCurrency } from '../utils/format';
@@ -15,25 +15,45 @@ const filters = reactive({
   unitPelaksana: '',
 });
 
+const hasActiveFilters = computed(() => Boolean(
+  filters.tahun.trim()
+  || filters.jenis.trim()
+  || filters.status
+  || filters.statusPengajuan
+  || filters.unitPelaksana.trim()
+));
+
+const appliedParams = ref({});
 const results = ref([]);
 const isLoading = ref(false);
 const isExporting = ref(false);
 const hasSearched = ref(false);
 
+let filterDebounceTimer = null;
+
+function handleYearInput(event) {
+  filters.tahun = event.target.value.replace(/\D/g, '').slice(0, 4);
+}
+
 function buildParams() {
   const params = {};
   Object.entries(filters).forEach(([key, value]) => {
-    if (value) params[key] = value;
+    const cleaned = typeof value === 'string' ? value.trim() : value;
+    if (cleaned !== '' && cleaned !== null && cleaned !== undefined) {
+      params[key] = cleaned;
+    }
   });
   return params;
 }
 
 async function handleSearch() {
+  const params = buildParams();
   isLoading.value = true;
   hasSearched.value = true;
   try {
-    const response = await reportService.getProgramsReport(buildParams());
+    const response = await reportService.getProgramsReport(params);
     results.value = response.data.data;
+    appliedParams.value = params;
   } catch (err) {
     toast.error('Gagal memuat data laporan');
   } finally {
@@ -41,21 +61,37 @@ async function handleSearch() {
   }
 }
 
+watch(
+  [() => filters.tahun, () => filters.jenis, () => filters.unitPelaksana],
+  () => {
+    clearTimeout(filterDebounceTimer);
+    filterDebounceTimer = setTimeout(handleSearch, 400);
+  },
+);
+
+watch(
+  [() => filters.status, () => filters.statusPengajuan],
+  () => {
+    clearTimeout(filterDebounceTimer);
+    handleSearch();
+  },
+);
+
 function handleReset() {
+  clearTimeout(filterDebounceTimer);
   Object.keys(filters).forEach((key) => { filters[key] = ''; });
-  results.value = [];
-  hasSearched.value = false;
+  handleSearch();
 }
 
 async function handleExport() {
   if (results.value.length === 0) {
-    toast.error('Tidak ada data untuk diexport, coba cari dulu atau ubah filter');
+    toast.error('Tidak ada data untuk diexport, coba ubah filter');
     return;
   }
 
   isExporting.value = true;
   try {
-    const response = await reportService.exportExcel(buildParams());
+    const response = await reportService.exportExcel(appliedParams.value);
 
     const blob = new Blob([response.data], {
       type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
@@ -63,7 +99,7 @@ async function handleExport() {
     const url = window.URL.createObjectURL(blob);
 
     const disposition = response.headers['content-disposition'] || '';
-    const match = disposition.match(/filename="(.+)"/);
+    const match = disposition.match(/filename="?([^"]+)"?/);
     const filename = match ? match[1] : `Rekap_TJSL_${Date.now()}.xlsx`;
 
     const link = document.createElement('a');
@@ -83,6 +119,7 @@ async function handleExport() {
 }
 
 onMounted(handleSearch);
+onBeforeUnmount(() => clearTimeout(filterDebounceTimer));
 </script>
 
 <template>
@@ -96,7 +133,14 @@ onMounted(handleSearch);
       <div class="filter-grid">
         <label class="field">
           <span class="field-label">Tahun</span>
-          <input v-model="filters.tahun" type="number" placeholder="mis. 2025" />
+          <input
+            :value="filters.tahun"
+            type="text"
+            inputmode="numeric"
+            maxlength="4"
+            placeholder="mis. 2025"
+            @input="handleYearInput"
+          />
         </label>
         <label class="field">
           <span class="field-label">Jenis Program</span>
@@ -131,11 +175,20 @@ onMounted(handleSearch);
       </div>
 
       <div class="filter-actions">
-        <button class="btn-secondary" @click="handleReset">Reset Filter</button>
-        <button class="btn-primary" :disabled="isLoading" @click="handleSearch">
-          {{ isLoading ? 'Mencari...' : 'Cari' }}
+        <button
+          type="button"
+          class="btn-secondary"
+          :disabled="!hasActiveFilters || isLoading"
+          @click="handleReset"
+        >
+          Reset
         </button>
-        <button class="btn-export" :disabled="isExporting" @click="handleExport">
+        <button
+          type="button"
+          class="btn-export"
+          :disabled="isExporting || isLoading"
+          @click="handleExport"
+        >
           {{ isExporting ? 'Menyiapkan File...' : '⬇ Export Excel' }}
         </button>
       </div>
@@ -296,20 +349,11 @@ onMounted(handleSearch);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 500;
+  cursor: pointer;
 }
 
-.btn-primary {
-  padding: var(--space-2) var(--space-5);
-  border: none;
-  background: var(--color-primary-600);
-  color: white;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.btn-primary:disabled {
-  background: var(--color-ink-300);
+.btn-secondary:disabled {
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
@@ -322,6 +366,7 @@ onMounted(handleSearch);
   font-size: var(--text-sm);
   font-weight: 600;
   margin-left: auto;
+  cursor: pointer;
 }
 
 .btn-export:disabled {
@@ -474,12 +519,11 @@ td {
 
   .filter-actions {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: 1fr;
     gap: var(--space-2);
   }
 
   .btn-export {
-    grid-column: 1 / -1;
     margin-left: 0;
   }
 }
