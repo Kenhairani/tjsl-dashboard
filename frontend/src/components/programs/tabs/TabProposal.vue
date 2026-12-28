@@ -23,6 +23,19 @@ function toDateInputValue(value) {
   return String(value).slice(0, 10);
 }
 
+function handleYearInput(event) {
+  form.tahunPersetujuan = event.target.value.replace(/\D/g, '').slice(0, 4);
+}
+
+watch(
+  () => form.tanggalPersetujuan,
+  (val) => {
+    if (val && !form.tahunPersetujuan) {
+      form.tahunPersetujuan = String(val).slice(0, 4);
+    }
+  },
+);
+
 watch(
   () => props.program,
   (p) => {
@@ -33,14 +46,27 @@ watch(
     form.tanggalPersetujuan = toDateInputValue(source.tanggalPersetujuan);
     form.catatanTambahan = source.catatanTambahan || '';
     form.catatanTindakLanjut = source.catatanTindakLanjut || '';
-    form.nominalBantuan = source.nominalBantuan || '';
+    form.nominalBantuan = source.nominalBantuan ?? '';
     form.nomorPersetujuan = source.nomorPersetujuan || '';
-    form.tahunPersetujuan = source.tahunPersetujuan || '';
+    form.tahunPersetujuan = source.tahunPersetujuan != null ? String(source.tahunPersetujuan) : '';
   },
   { immediate: true },
 );
 
 async function handleSubmit() {
+  if (form.tahunPersetujuan !== '') {
+    const tahun = Number(form.tahunPersetujuan);
+    if (!Number.isInteger(tahun) || tahun < 2000 || tahun > 2100) {
+      toast.error('Tahun persetujuan harus berupa 4 digit tahun yang valid (2000–2100)');
+      return;
+    }
+  }
+
+  if (form.nominalBantuan !== '' && Number(form.nominalBantuan) < 0) {
+    toast.error('Nominal bantuan tidak boleh negatif');
+    return;
+  }
+
   isSubmitting.value = true;
   try {
     await programDetailService.saveProposal(props.program.id, form);
@@ -79,11 +105,26 @@ async function handleSubmit() {
       </label>
       <label class="field">
         <span class="field-label">Tahun Persetujuan</span>
-        <input v-model="form.tahunPersetujuan" type="number" :disabled="!isAdmin || isSubmitting" />
+        <input
+          :value="form.tahunPersetujuan"
+          type="text"
+          inputmode="numeric"
+          maxlength="4"
+          placeholder="mis. 2026"
+          :disabled="!isAdmin || isSubmitting"
+          @input="handleYearInput"
+        />
       </label>
       <label class="field">
         <span class="field-label">Nominal Bantuan (Rp)</span>
-        <input v-model="form.nominalBantuan" type="number" :disabled="!isAdmin || isSubmitting" />
+        <input
+          v-model="form.nominalBantuan"
+          type="number"
+          min="0"
+          placeholder="mis. 25000000"
+          :disabled="!isAdmin || isSubmitting"
+          @wheel.prevent
+        />
       </label>
       <label class="field field--full">
         <span class="field-label">Catatan Tambahan</span>
@@ -138,6 +179,16 @@ async function handleSubmit() {
   font-size: var(--text-sm);
   font-family: var(--font-body);
   resize: vertical;
+}
+
+.field input[type='number']::-webkit-outer-spin-button,
+.field input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.field input[type='number'] {
+  -moz-appearance: textfield;
 }
 
 .field input:disabled,

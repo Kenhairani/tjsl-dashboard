@@ -27,6 +27,19 @@ watch(
 );
 
 async function handleSubmit() {
+  if (form.jumlahUsulanBantuan !== '' && Number(form.jumlahUsulanBantuan) < 0) {
+    toast.error('Jumlah usulan bantuan tidak boleh negatif');
+    return;
+  }
+  if (form.jumlahBantuan !== '' && Number(form.jumlahBantuan) < 0) {
+    toast.error('Jumlah bantuan disetujui tidak boleh negatif');
+    return;
+  }
+  if (form.termin1 !== '' && Number(form.termin1) < 0) {
+    toast.error('Nominal Termin 1 tidak boleh negatif');
+    return;
+  }
+
   isSubmitting.value = true;
   try {
     await programDetailService.saveRequest(props.program.id, form);
@@ -45,15 +58,36 @@ async function handleSubmit() {
     <div class="form-grid">
       <label class="field">
         <span class="field-label">Jumlah Usulan Bantuan (Rp)</span>
-        <input v-model="form.jumlahUsulanBantuan" type="number" :disabled="!isAdmin || isSubmitting" />
+        <input
+          v-model="form.jumlahUsulanBantuan"
+          type="number"
+          min="0"
+          placeholder="mis. 25000000"
+          :disabled="!isAdmin || isSubmitting"
+          @wheel.prevent
+        />
       </label>
       <label class="field">
         <span class="field-label">Jumlah Bantuan Disetujui (Rp)</span>
-        <input v-model="form.jumlahBantuan" type="number" :disabled="!isAdmin || isSubmitting" />
+        <input
+          v-model="form.jumlahBantuan"
+          type="number"
+          min="0"
+          placeholder="mis. 25000000"
+          :disabled="!isAdmin || isSubmitting"
+          @wheel.prevent
+        />
       </label>
       <label class="field">
         <span class="field-label">Termin 1 (Rp)</span>
-        <input v-model="form.termin1" type="number" :disabled="!isAdmin || isSubmitting" />
+        <input
+          v-model="form.termin1"
+          type="number"
+          min="0"
+          placeholder="mis. 15000000"
+          :disabled="!isAdmin || isSubmitting"
+          @wheel.prevent
+        />
       </label>
       <label class="field">
         <span class="field-label">Jenis Program (Detail)</span>
@@ -112,6 +146,16 @@ async function handleSubmit() {
   font-size: var(--text-sm);
   font-family: var(--font-body);
   resize: vertical;
+}
+
+.field input[type='number']::-webkit-outer-spin-button,
+.field input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.field input[type='number'] {
+  -moz-appearance: textfield;
 }
 
 .field input:disabled,
