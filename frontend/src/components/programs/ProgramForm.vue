@@ -10,7 +10,7 @@ const props = defineProps({
 const emit = defineEmits(['submit']);
 
 const form = reactive({
-  tahun: new Date().getFullYear(),
+  tahun: String(new Date().getFullYear()),
   noSurat: '',
   jenisProgram: '',
   judulProgram: '',
@@ -28,13 +28,17 @@ const form = reactive({
 
 const errors = reactive({});
 
+function handleYearInput(event) {
+  form.tahun = event.target.value.replace(/\D/g, '').slice(0, 4);
+}
+
 watch(
   () => props.initialData,
   (data) => {
     if (!data) return;
     Object.keys(form).forEach((key) => {
       if (data[key] !== undefined && data[key] !== null) {
-        form[key] = data[key];
+        form[key] = key === 'tahun' ? String(data[key]) : data[key];
       }
     });
   },
@@ -51,8 +55,9 @@ const currentStep = ref(0);
 
 function validateStep1() {
   let ok = true;
-  if (!form.tahun || form.tahun < 2000 || form.tahun > 2100) {
-    errors.tahun = 'Tahun harus diisi dengan angka yang valid'; ok = false;
+  const tahunNum = Number(form.tahun);
+  if (!form.tahun || !Number.isInteger(tahunNum) || tahunNum < 2000 || tahunNum > 2100) {
+    errors.tahun = 'Tahun harus diisi dengan 4 digit angka yang valid (2000–2100)'; ok = false;
   } else delete errors.tahun;
 
   if (!form.jenisProgram?.trim()) {
@@ -68,13 +73,22 @@ function validateStep1() {
   return ok;
 }
 
+function validateStep2() {
+  let ok = true;
+  if (form.jumlahOutput !== '' && Number(form.jumlahOutput) < 0) {
+    errors.jumlahOutput = 'Tidak boleh negatif'; ok = false;
+  } else delete errors.jumlahOutput;
+
+  return ok;
+}
+
 function validateStep3() {
   let ok = true;
-  if (form.pmLakiLaki !== '' && form.pmLakiLaki < 0) {
+  if (form.pmLakiLaki !== '' && Number(form.pmLakiLaki) < 0) {
     errors.pmLakiLaki = 'Tidak boleh negatif'; ok = false;
   } else delete errors.pmLakiLaki;
 
-  if (form.pmPerempuan !== '' && form.pmPerempuan < 0) {
+  if (form.pmPerempuan !== '' && Number(form.pmPerempuan) < 0) {
     errors.pmPerempuan = 'Tidak boleh negatif'; ok = false;
   } else delete errors.pmPerempuan;
 
@@ -83,6 +97,7 @@ function validateStep3() {
 
 function goNext() {
   if (currentStep.value === 0 && !validateStep1()) return;
+  if (currentStep.value === 1 && !validateStep2()) return;
   if (currentStep.value === 2 && !validateStep3()) return;
   if (currentStep.value < steps.length - 1) currentStep.value += 1;
 }
@@ -113,8 +128,16 @@ const summaryRows = computed(() => [
 ]);
 
 function handleSubmit() {
-  if (!validateStep1() || !validateStep3()) {
+  if (!validateStep1()) {
     currentStep.value = 0;
+    return;
+  }
+  if (!validateStep2()) {
+    currentStep.value = 1;
+    return;
+  }
+  if (!validateStep3()) {
+    currentStep.value = 2;
     return;
   }
 
@@ -153,7 +176,15 @@ function handleSubmit() {
         <div class="form-grid">
           <label class="field">
             <span class="field-label">Tahun <span class="required">*</span></span>
-            <input v-model.number="form.tahun" type="number" :disabled="isSubmitting" />
+            <input
+              :value="form.tahun"
+              type="text"
+              inputmode="numeric"
+              maxlength="4"
+              placeholder="mis. 2026"
+              :disabled="isSubmitting"
+              @input="handleYearInput"
+            />
             <span v-if="errors.tahun" class="field-error">{{ errors.tahun }}</span>
           </label>
           <label class="field">
@@ -201,7 +232,14 @@ function handleSubmit() {
           </label>
           <label class="field">
             <span class="field-label">Jumlah Output</span>
-            <input v-model="form.jumlahOutput" type="number" :disabled="isSubmitting" />
+            <input
+              v-model="form.jumlahOutput"
+              type="number"
+              min="0"
+              :disabled="isSubmitting"
+              @wheel.prevent
+            />
+            <span v-if="errors.jumlahOutput" class="field-error">{{ errors.jumlahOutput }}</span>
           </label>
           <label class="field">
             <span class="field-label">Bulan Realisasi</span>
@@ -214,12 +252,24 @@ function handleSubmit() {
         <div class="form-grid">
           <label class="field">
             <span class="field-label">PM Laki-laki</span>
-            <input v-model="form.pmLakiLaki" type="number" min="0" :disabled="isSubmitting" />
+            <input
+              v-model="form.pmLakiLaki"
+              type="number"
+              min="0"
+              :disabled="isSubmitting"
+              @wheel.prevent
+            />
             <span v-if="errors.pmLakiLaki" class="field-error">{{ errors.pmLakiLaki }}</span>
           </label>
           <label class="field">
             <span class="field-label">PM Perempuan</span>
-            <input v-model="form.pmPerempuan" type="number" min="0" :disabled="isSubmitting" />
+            <input
+              v-model="form.pmPerempuan"
+              type="number"
+              min="0"
+              :disabled="isSubmitting"
+              @wheel.prevent
+            />
             <span v-if="errors.pmPerempuan" class="field-error">{{ errors.pmPerempuan }}</span>
           </label>
         </div>
@@ -398,6 +448,16 @@ function handleSubmit() {
   font-size: var(--text-sm);
   font-family: var(--font-body);
   background: var(--color-surface-muted);
+}
+
+.field input[type='number']::-webkit-outer-spin-button,
+.field input[type='number']::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+
+.field input[type='number'] {
+  -moz-appearance: textfield;
 }
 
 .field input:focus {
