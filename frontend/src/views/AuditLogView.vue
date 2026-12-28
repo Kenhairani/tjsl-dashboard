@@ -2,7 +2,6 @@
 import { ref, reactive, onMounted } from 'vue';
 import { useToast } from '../composables/useToast';
 import auditLogService from '../services/auditLog.service';
-import { formatDate } from '../utils/format';
 import Pagination from '../components/common/Pagination.vue';
 
 const toast = useToast();
@@ -18,12 +17,30 @@ const actionLabel = {
   UPLOAD_LINK: 'Upload Link',
 };
 
+function formatDateTime(value) {
+  if (!value) return '-';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '-';
+  return date.toLocaleString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+function getActionClass(action) {
+  const normalized = String(action || '').trim().toLowerCase();
+  return normalized ? `action--${normalized}` : '';
+}
+
 async function loadLogs() {
   isLoading.value = true;
   try {
     const response = await auditLogService.getAuditLogs({ page: meta.page, limit: meta.limit });
-    logs.value = response.data.data;
-    Object.assign(meta, response.data.meta);
+    logs.value = response.data.data || [];
+    Object.assign(meta, response.data.meta || {});
   } catch (err) {
     toast.error('Gagal memuat audit log');
   } finally {
@@ -53,15 +70,15 @@ onMounted(loadLogs);
       <div v-else class="log-list">
         <div v-for="log in logs" :key="log.id" class="log-row">
           <div class="log-main">
-            <span class="log-action" :class="`action--${log.action.toLowerCase()}`">
-              {{ actionLabel[log.action] || log.action }}
+            <span class="log-action" :class="getActionClass(log.action)">
+              {{ actionLabel[log.action] || log.action || 'Aktivitas' }}
             </span>
-            <span class="log-entity">{{ log.entity }}</span>
-            <span class="log-detail">{{ log.detail }}</span>
+            <span class="log-entity">{{ log.entity || '-' }}</span>
+            <span class="log-detail">{{ log.detail || '-' }}</span>
           </div>
           <div class="log-meta">
             <span>{{ log.user?.name || 'Sistem' }}</span>
-            <span>{{ formatDate(log.createdAt) }}</span>
+            <span>{{ formatDateTime(log.createdAt) }}</span>
           </div>
         </div>
       </div>
