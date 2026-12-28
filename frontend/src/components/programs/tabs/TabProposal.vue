@@ -54,6 +54,15 @@ watch(
 );
 
 async function handleSubmit() {
+  if (
+    form.tanggalProposal &&
+    form.tanggalPersetujuan &&
+    form.tanggalPersetujuan < form.tanggalProposal
+  ) {
+    toast.error('Tanggal persetujuan tidak boleh lebih awal dari tanggal proposal');
+    return;
+  }
+
   if (form.tahunPersetujuan !== '') {
     const tahun = Number(form.tahunPersetujuan);
     if (!Number.isInteger(tahun) || tahun < 2000 || tahun > 2100) {
@@ -97,7 +106,12 @@ async function handleSubmit() {
       </label>
       <label class="field">
         <span class="field-label">Tanggal Persetujuan</span>
-        <input v-model="form.tanggalPersetujuan" type="date" :disabled="!isAdmin || isSubmitting" />
+        <input
+          v-model="form.tanggalPersetujuan"
+          type="date"
+          :min="form.tanggalProposal || undefined"
+          :disabled="!isAdmin || isSubmitting"
+        />
       </label>
       <label class="field">
         <span class="field-label">Nomor Persetujuan</span>
