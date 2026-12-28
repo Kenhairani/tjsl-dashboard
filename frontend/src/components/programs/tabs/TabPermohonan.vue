@@ -39,6 +39,14 @@ async function handleSubmit() {
     toast.error('Nominal Termin 1 tidak boleh negatif');
     return;
   }
+  if (
+    form.termin1 !== '' &&
+    form.jumlahBantuan !== '' &&
+    Number(form.termin1) > Number(form.jumlahBantuan)
+  ) {
+    toast.error('Nominal Termin 1 tidak boleh lebih besar dari Jumlah Bantuan Disetujui');
+    return;
+  }
 
   isSubmitting.value = true;
   try {

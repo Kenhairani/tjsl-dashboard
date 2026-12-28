@@ -44,6 +44,12 @@ function hasNumber(value) {
     Number.isFinite(Number(value));
 }
 
+function resolveStatus(complete, partial) {
+  if (complete) return 'done';
+  if (partial) return 'warning';
+  return 'current';
+}
+
 const stages = computed(() => {
   if (!program.value) return [];
 
@@ -68,6 +74,10 @@ const stages = computed(() => {
     hasText(p.jenisProgram) &&
     hasText(p.judulProgram);
 
+  const dataProgramPartial =
+    !dataProgramComplete &&
+    (hasNumber(p.tahun) || hasText(p.jenisProgram) || hasText(p.judulProgram));
+
   const applicant = p.applicant || {};
 
   const applicantComplete =
@@ -75,6 +85,18 @@ const stages = computed(() => {
     hasText(applicant.alamat) &&
     hasText(applicant.telepon) &&
     hasText(applicant.penanggungJawab);
+
+  const applicantPartial =
+    !applicantComplete &&
+    (
+      hasText(applicant.namaPemohon) ||
+      hasText(applicant.alamat) ||
+      hasText(applicant.npwp) ||
+      hasText(applicant.telepon) ||
+      hasText(applicant.penanggungJawab) ||
+      hasText(applicant.nik) ||
+      hasText(applicant.jabatanPj)
+    );
 
   const proposal = p.proposal || {};
 
@@ -87,6 +109,20 @@ const stages = computed(() => {
     hasNumber(proposal.tahunPersetujuan) &&
     hasNumber(proposal.nominalBantuan);
 
+  const proposalPartial =
+    !proposalComplete &&
+    (
+      hasText(proposal.nomorProposal) ||
+      hasText(proposal.tanggalProposal) ||
+      hasText(proposal.asalProposal) ||
+      hasText(proposal.tanggalPersetujuan) ||
+      hasText(proposal.nomorPersetujuan) ||
+      hasNumber(proposal.tahunPersetujuan) ||
+      hasNumber(proposal.nominalBantuan) ||
+      hasText(proposal.catatanTambahan) ||
+      hasText(proposal.catatanTindakLanjut)
+    );
+
   const request = p.request || {};
 
   const requestComplete =
@@ -94,6 +130,17 @@ const stages = computed(() => {
     hasNumber(request.jumlahBantuan) &&
     hasText(request.jenisProgramDetail) &&
     hasText(request.uraianPermohonan);
+
+  const requestPartial =
+    !requestComplete &&
+    (
+      hasNumber(request.jumlahUsulanBantuan) ||
+      hasNumber(request.jumlahBantuan) ||
+      hasNumber(request.termin1) ||
+      hasText(request.jenisProgramDetail) ||
+      hasText(request.uraianPermohonan) ||
+      hasText(request.disposisiReferensi)
+    );
 
   const evaluation = p.impactEvaluation || {};
 
@@ -103,6 +150,15 @@ const stages = computed(() => {
     hasText(evaluation.manfaatBeneficiaries) &&
     hasText(evaluation.manfaatPlnTpb);
 
+  const evaluationPartial =
+    !evaluationComplete &&
+    (
+      hasText(evaluation.programInduk) ||
+      hasText(evaluation.sasaranSdgs) ||
+      hasText(evaluation.manfaatBeneficiaries) ||
+      hasText(evaluation.manfaatPlnTpb)
+    );
+
   const signature = p.signature || {};
 
   const signatureComplete =
@@ -111,71 +167,94 @@ const stages = computed(() => {
     hasText(signature.kotaTtd) &&
     hasText(signature.tanggalTtd);
 
+  const signaturePartial =
+    !signatureComplete &&
+    (
+      hasText(signature.jabatanTtd) ||
+      hasText(signature.namaTtd) ||
+      hasText(signature.kotaTtd) ||
+      hasText(signature.tanggalTtd)
+    );
+
   return [
     {
       key: 'data-program',
       label: 'Data Program',
       complete: dataProgramComplete,
-      status: dataProgramComplete ? 'done' : 'current',
+      partial: dataProgramPartial,
+      status: resolveStatus(dataProgramComplete, dataProgramPartial),
       meta: dataProgramComplete
         ? 'Identitas program lengkap'
-        : 'Lengkapi identitas program',
+        : dataProgramPartial
+          ? 'Identitas program sebagian terisi'
+          : 'Lengkapi identitas program',
     },
     {
       key: 'pemohon',
       label: 'Pemohon',
       complete: applicantComplete,
-      status: applicantComplete ? 'done' : 'current',
+      partial: applicantPartial,
+      status: resolveStatus(applicantComplete, applicantPartial),
       meta: applicantComplete
         ? applicant.namaPemohon
-        : 'Data pemohon belum lengkap',
+        : applicantPartial
+          ? 'Data pemohon sebagian terisi'
+          : 'Data pemohon belum diisi',
     },
     {
       key: 'proposal',
       label: 'Proposal & Persetujuan',
       complete: proposalComplete,
-      status: proposalComplete ? 'done' : 'current',
+      partial: proposalPartial,
+      status: resolveStatus(proposalComplete, proposalPartial),
       meta: proposalComplete
         ? proposal.nomorProposal
-        : 'Data proposal belum lengkap',
+        : proposalPartial
+          ? 'Data proposal sebagian terisi'
+          : 'Data proposal belum diisi',
     },
     {
       key: 'permohonan',
       label: 'Permohonan & Bantuan',
       complete: requestComplete,
-      status: requestComplete ? 'done' : 'current',
+      partial: requestPartial,
+      status: resolveStatus(requestComplete, requestPartial),
       meta: requestComplete
         ? 'Data bantuan sudah lengkap'
-        : 'Data permohonan belum lengkap',
+        : requestPartial
+          ? 'Data permohonan sebagian terisi'
+          : 'Data permohonan belum diisi',
     },
     {
       key: 'evaluasi',
       label: 'Evaluasi & Dampak',
       complete: evaluationComplete,
-      status: evaluationComplete ? 'done' : 'current',
+      partial: evaluationPartial,
+      status: resolveStatus(evaluationComplete, evaluationPartial),
       meta: evaluationComplete
         ? 'Evaluasi sudah lengkap'
-        : 'Evaluasi belum lengkap',
+        : evaluationPartial
+          ? 'Evaluasi sebagian terisi'
+          : 'Evaluasi belum diisi',
     },
     {
       key: 'ttd',
       label: 'Tanda Tangan',
       complete: signatureComplete,
-      status: signatureComplete ? 'done' : 'current',
+      partial: signaturePartial,
+      status: resolveStatus(signatureComplete, signaturePartial),
       meta: signatureComplete
         ? signature.namaTtd
-        : 'Data tanda tangan belum lengkap',
+        : signaturePartial
+          ? 'Data tanda tangan sebagian terisi'
+          : 'Data tanda tangan belum diisi',
     },
     {
       key: 'dokumen',
       label: 'Dokumen',
       complete: docsComplete,
       partial: docsPartial,
-      status: docsComplete
-        ? 'done'
-        : docsPartial
-          ? 'warning'
-          : 'current',
+      status: resolveStatus(docsComplete, docsPartial),
       meta: totalDocs > 0
         ? `${availableDocs} dari ${totalDocs} dokumen tersedia`
         : 'Checklist dokumen belum tersedia',
@@ -212,25 +291,13 @@ const activeStageData = computed(() => {
 function setInitialStage() {
   if (!stages.value.length) return;
 
-  const current = stages.value.find(
-    (stage) => stage.status === 'current'
+  const firstIncomplete = stages.value.find(
+    (stage) => !stage.complete
   );
 
-  if (current) {
-    activeStage.value = current.key;
-    return;
-  }
-
-  const warning = stages.value.find(
-    (stage) => stage.status === 'warning'
-  );
-
-  if (warning) {
-    activeStage.value = warning.key;
-    return;
-  }
-
-  activeStage.value = stages.value[0].key;
+  activeStage.value = firstIncomplete
+    ? firstIncomplete.key
+    : stages.value[0].key;
 }
 
 function selectStage(stage) {
