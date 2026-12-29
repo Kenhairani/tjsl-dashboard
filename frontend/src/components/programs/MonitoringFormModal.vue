@@ -1,8 +1,7 @@
 <script setup>
-import { reactive, watch, ref, onMounted } from 'vue';
+import { reactive, watch, ref } from 'vue';
 import { useToast } from '../../composables/useToast';
 import monitoringService from '../../services/monitoring.service';
-import userService from '../../services/user.service';
 
 const props = defineProps({
   show: { type: Boolean, default: false },
@@ -15,12 +14,10 @@ const emit = defineEmits(['close', 'saved']);
 const toast = useToast();
 
 const isSubmitting = ref(false);
-const users = ref([]);
 
 const form = reactive({
   periode: 'TAHUN_1_TW_1',
   tanggalMonitoring: '',
-  petugasId: '',
   hasilMonitoring: '',
   catatan: '',
   tindakLanjut: '',
@@ -30,7 +27,6 @@ const form = reactive({
 function resetForm() {
   form.periode = props.defaultPeriode || 'TAHUN_1_TW_1';
   form.tanggalMonitoring = '';
-  form.petugasId = '';
   form.hasilMonitoring = '';
   form.catatan = '';
   form.tindakLanjut = '';
@@ -60,7 +56,6 @@ watch(
     form.tanggalMonitoring = item.tanggalMonitoring
       ? String(item.tanggalMonitoring).slice(0, 10)
       : '';
-    form.petugasId = item.petugasId || '';
     form.hasilMonitoring = item.hasilMonitoring || '';
     form.catatan = item.catatan || '';
     form.tindakLanjut = item.tindakLanjut || '';
@@ -68,15 +63,6 @@ watch(
   },
   { immediate: true },
 );
-
-async function loadUsers() {
-  try {
-    const response = await userService.getUsers();
-    users.value = (response.data?.data || []).filter((u) => u.isActive);
-  } catch (err) {
-    users.value = [];
-  }
-}
 
 async function handleSubmit() {
   if (isSubmitting.value) return;
@@ -106,13 +92,12 @@ async function handleSubmit() {
 
   try {
     const payload = {
-      ...form,
+      periode: form.periode,
+      tanggalMonitoring: form.tanggalMonitoring,
       hasilMonitoring: form.hasilMonitoring.trim(),
       catatan: form.catatan.trim(),
       tindakLanjut: form.tindakLanjut.trim(),
       dokumenPendukung: trimmedDocUrl,
-      tanggalMonitoring: form.tanggalMonitoring,
-      petugasId: form.petugasId ? Number(form.petugasId) : undefined,
     };
 
     if (props.editingItem) {
@@ -151,8 +136,6 @@ function handleClose() {
   resetForm();
   emit('close');
 }
-
-onMounted(loadUsers);
 </script>
 
 <template>
@@ -254,30 +237,6 @@ onMounted(loadUsers);
                 type="date"
                 :disabled="isSubmitting"
               />
-            </label>
-
-            <label class="field field--full">
-              <span class="field-label">
-                Petugas
-                <span class="optional">(Opsional)</span>
-              </span>
-
-              <select
-                v-model="form.petugasId"
-                :disabled="isSubmitting"
-              >
-                <option value="">
-                  — Default: saya sendiri —
-                </option>
-
-                <option
-                  v-for="u in users"
-                  :key="u.id"
-                  :value="u.id"
-                >
-                  {{ u.name }}
-                </option>
-              </select>
             </label>
 
             <label class="field field--full">
