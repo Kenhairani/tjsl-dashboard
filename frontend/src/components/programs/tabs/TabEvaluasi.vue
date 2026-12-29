@@ -13,22 +13,36 @@ const toast = useToast();
 const isSubmitting = ref(false);
 
 const form = reactive({
-  programInduk: '', sasaranSdgs: '', manfaatBeneficiaries: '', manfaatPlnTpb: '',
+  programInduk: '',
+  sasaranSdgs: '',
+  manfaatBeneficiaries: '',
+  manfaatPlnTpb: '',
 });
 
 watch(
   () => props.program,
   (p) => {
-    const source = p.impactEvaluation || {};
-    Object.keys(form).forEach((key) => { form[key] = source[key] || ''; });
+    const source = p?.impactEvaluation || {};
+    Object.keys(form).forEach((key) => {
+      form[key] = source[key] || '';
+    });
   },
   { immediate: true },
 );
 
 async function handleSubmit() {
+  if (!props.isAdmin || isSubmitting.value) return;
+
+  const payload = {
+    programInduk: String(form.programInduk || '').trim(),
+    sasaranSdgs: String(form.sasaranSdgs || '').trim(),
+    manfaatBeneficiaries: String(form.manfaatBeneficiaries || '').trim(),
+    manfaatPlnTpb: String(form.manfaatPlnTpb || '').trim(),
+  };
+
   isSubmitting.value = true;
   try {
-    await programDetailService.saveEvaluation(props.program.id, form);
+    await programDetailService.saveEvaluation(props.program.id, payload);
     toast.success('Data evaluasi & dampak berhasil disimpan');
     emit('saved');
   } catch (err) {
@@ -127,6 +141,7 @@ async function handleSubmit() {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 600;
+  cursor: pointer;
 }
 
 .btn-primary:hover:not(:disabled) {

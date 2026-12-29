@@ -13,44 +13,77 @@ const toast = useToast();
 const isSubmitting = ref(false);
 
 const form = reactive({
-  jumlahUsulanBantuan: '', uraianPermohonan: '', jenisProgramDetail: '',
-  disposisiReferensi: '', jumlahBantuan: '', termin1: '',
+  jumlahUsulanBantuan: '',
+  uraianPermohonan: '',
+  jenisProgramDetail: '',
+  disposisiReferensi: '',
+  jumlahBantuan: '',
+  termin1: '',
 });
+
+function isEmptyValue(value) {
+  return value === '' || value === null || value === undefined;
+}
 
 watch(
   () => props.program,
   (p) => {
-    const source = p.request || {};
-    Object.keys(form).forEach((key) => { form[key] = source[key] ?? ''; });
+    const source = p?.request || {};
+    Object.keys(form).forEach((key) => {
+      form[key] = source[key] ?? '';
+    });
   },
   { immediate: true },
 );
 
 async function handleSubmit() {
-  if (form.jumlahUsulanBantuan !== '' && Number(form.jumlahUsulanBantuan) < 0) {
-    toast.error('Jumlah usulan bantuan tidak boleh negatif');
-    return;
+  if (!props.isAdmin || isSubmitting.value) return;
+
+  if (!isEmptyValue(form.jumlahUsulanBantuan)) {
+    const usulan = Number(form.jumlahUsulanBantuan);
+    if (!Number.isFinite(usulan) || usulan < 0) {
+      toast.error('Jumlah usulan bantuan harus berupa angka valid dan tidak boleh negatif');
+      return;
+    }
   }
-  if (form.jumlahBantuan !== '' && Number(form.jumlahBantuan) < 0) {
-    toast.error('Jumlah bantuan disetujui tidak boleh negatif');
-    return;
+
+  if (!isEmptyValue(form.jumlahBantuan)) {
+    const bantuan = Number(form.jumlahBantuan);
+    if (!Number.isFinite(bantuan) || bantuan < 0) {
+      toast.error('Jumlah bantuan disetujui harus berupa angka valid dan tidak boleh negatif');
+      return;
+    }
   }
-  if (form.termin1 !== '' && Number(form.termin1) < 0) {
-    toast.error('Nominal Termin 1 tidak boleh negatif');
-    return;
+
+  if (!isEmptyValue(form.termin1)) {
+    const termin = Number(form.termin1);
+    if (!Number.isFinite(termin) || termin < 0) {
+      toast.error('Nominal Termin 1 harus berupa angka valid dan tidak boleh negatif');
+      return;
+    }
   }
+
   if (
-    form.termin1 !== '' &&
-    form.jumlahBantuan !== '' &&
+    !isEmptyValue(form.termin1) &&
+    !isEmptyValue(form.jumlahBantuan) &&
     Number(form.termin1) > Number(form.jumlahBantuan)
   ) {
     toast.error('Nominal Termin 1 tidak boleh lebih besar dari Jumlah Bantuan Disetujui');
     return;
   }
 
+  const payload = {
+    jumlahUsulanBantuan: isEmptyValue(form.jumlahUsulanBantuan) ? null : Number(form.jumlahUsulanBantuan),
+    jumlahBantuan: isEmptyValue(form.jumlahBantuan) ? null : Number(form.jumlahBantuan),
+    termin1: isEmptyValue(form.termin1) ? null : Number(form.termin1),
+    jenisProgramDetail: String(form.jenisProgramDetail || '').trim(),
+    uraianPermohonan: String(form.uraianPermohonan || '').trim(),
+    disposisiReferensi: String(form.disposisiReferensi || '').trim(),
+  };
+
   isSubmitting.value = true;
   try {
-    await programDetailService.saveRequest(props.program.id, form);
+    await programDetailService.saveRequest(props.program.id, payload);
     toast.success('Data permohonan & bantuan berhasil disimpan');
     emit('saved');
   } catch (err) {
@@ -70,6 +103,7 @@ async function handleSubmit() {
           v-model="form.jumlahUsulanBantuan"
           type="number"
           min="0"
+          step="any"
           placeholder="mis. 25000000"
           :disabled="!isAdmin || isSubmitting"
           @wheel.prevent
@@ -81,6 +115,7 @@ async function handleSubmit() {
           v-model="form.jumlahBantuan"
           type="number"
           min="0"
+          step="any"
           placeholder="mis. 25000000"
           :disabled="!isAdmin || isSubmitting"
           @wheel.prevent
@@ -92,6 +127,7 @@ async function handleSubmit() {
           v-model="form.termin1"
           type="number"
           min="0"
+          step="any"
           placeholder="mis. 15000000"
           :disabled="!isAdmin || isSubmitting"
           @wheel.prevent
@@ -188,6 +224,7 @@ async function handleSubmit() {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 600;
+  cursor: pointer;
 }
 
 .btn-primary:hover:not(:disabled) {

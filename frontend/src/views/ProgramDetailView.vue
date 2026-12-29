@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed, onMounted } from 'vue';
+import { ref, computed, watch, onMounted } from 'vue';
 import { useRoute } from 'vue-router';
 import { useAuthStore } from '../stores/auth';
 import programService from '../services/program.service';
@@ -20,6 +20,8 @@ const authStore = useAuthStore();
 const program = ref(null);
 const isLoading = ref(true);
 const loadError = ref('');
+const isNotFound = ref(false);
+let latestRequestId = 0;
 
 const stageComponents = {
   'data-program': TabDataProgram,
@@ -40,7 +42,7 @@ function hasText(value) {
 function hasNumber(value) {
   return value !== null &&
     value !== undefined &&
-    value !== '' &&
+    String(value).trim() !== '' &&
     Number.isFinite(Number(value));
 }
 
@@ -304,9 +306,14 @@ function selectStage(stage) {
   activeStage.value = stage.key;
 }
 
-async function loadProgram({ keepStage = false } = {}) {
-  isLoading.value = true;
-  loadError.value = '';
+async function loadProgram({ keepStage = false, silent = false } = {}) {
+  const requestId = ++latestRequestId;
+
+  if (!silent) {
+    isLoading.value = true;
+    loadError.value = '';
+    isNotFound.value = false;
+  }
 
   try {
     const response =
@@ -314,18 +321,32 @@ async function loadProgram({ keepStage = false } = {}) {
         route.params.id
       );
 
-    program.value = response.data.data;
+    if (requestId !== latestRequestId) return;
+
+    program.value = response.data?.data || null;
+
+    if (!program.value && !silent) {
+      isNotFound.value = true;
+      loadError.value = 'Program tidak ditemukan';
+      return;
+    }
 
     if (!keepStage) {
       setInitialStage();
     }
   } catch (err) {
-    loadError.value =
-      err.response?.status === 404
+    if (requestId !== latestRequestId) return;
+
+    if (!silent) {
+      isNotFound.value = err.response?.status === 404;
+      loadError.value = isNotFound.value
         ? 'Program tidak ditemukan'
         : 'Gagal memuat detail program';
+    }
   } finally {
-    isLoading.value = false;
+    if (!silent && requestId === latestRequestId) {
+      isLoading.value = false;
+    }
   }
 }
 
@@ -334,6 +355,7 @@ async function handleStageSaved() {
 
   await loadProgram({
     keepStage: true,
+    silent: true,
   });
 
   const updatedStage = stages.value.find(
@@ -353,6 +375,15 @@ async function handleStageSaved() {
     }
   }
 }
+
+watch(
+  () => route.params.id,
+  (newId, oldId) => {
+    if (newId && newId !== oldId) {
+      loadProgram();
+    }
+  }
+);
 
 onMounted(() => {
   loadProgram();
@@ -397,11 +428,21 @@ onMounted(() => {
       </p>
 
       <button
+        v-if="!isNotFound"
+        type="button"
         class="btn-secondary"
-        @click="loadProgram"
+        @click="loadProgram()"
       >
         Coba Lagi
       </button>
+
+      <router-link
+        v-else
+        :to="isFromPublications ? '/publications' : '/programs'"
+        class="btn-secondary"
+      >
+        Kembali
+      </router-link>
     </div>
 
     <template v-else-if="program">
@@ -590,6 +631,7 @@ onMounted(() => {
   font-weight: 600;
   color: var(--color-ink-700);
   cursor: pointer;
+  text-decoration: none;
 }
 
 .breadcrumb {
