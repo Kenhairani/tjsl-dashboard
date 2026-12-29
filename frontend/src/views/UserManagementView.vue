@@ -1,18 +1,23 @@
 <script setup>
-import { ref, reactive, onMounted } from 'vue';
+import { ref, reactive, onMounted, onBeforeUnmount } from 'vue';
 import { useAuthStore } from '../stores/auth';
 import { useToast } from '../composables/useToast';
 import userService from '../services/user.service';
 import { formatDate } from '../utils/format';
 import ConfirmDialog from '../components/common/ConfirmDialog.vue';
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 const authStore = useAuthStore();
 const toast = useToast();
 const users = ref([]);
 const isLoading = ref(true);
+const loadError = ref('');
 
 const showCreateForm = ref(false);
 const isSubmitting = ref(false);
+const isUpdatingStatus = ref(false);
+const isResettingPassword = ref(false);
 const newUser = reactive({ name: '', email: '', role: 'USER' });
 
 const createdResult = ref(null);
@@ -20,51 +25,115 @@ const statusTarget = ref(null);
 const resetTarget = ref(null);
 const resetResult = ref(null);
 
+let latestRequestId = 0;
+
 function isCurrentUser(user) {
-  return authStore.user?.id === user.id;
+  return authStore.user?.id != null && user?.id != null && authStore.user.id === user.id;
+}
+
+function resetNewUserForm() {
+  newUser.name = '';
+  newUser.email = '';
+  newUser.role = 'USER';
+}
+
+function openCreateForm() {
+  if (!authStore.isAdmin) return;
+  resetNewUserForm();
+  showCreateForm.value = true;
+}
+
+function closeCreateForm() {
+  if (isSubmitting.value) return;
+  showCreateForm.value = false;
+  resetNewUserForm();
 }
 
 async function loadUsers() {
+  const requestId = ++latestRequestId;
   isLoading.value = true;
+  loadError.value = '';
+
   try {
     const response = await userService.getUsers();
-    users.value = response.data.data;
+    if (requestId !== latestRequestId) return;
+    users.value = Array.isArray(response.data?.data) ? response.data.data : [];
   } catch (err) {
-    toast.error('Gagal memuat daftar pengguna');
+    if (requestId !== latestRequestId) return;
+    users.value = [];
+    loadError.value = err.response?.data?.message || 'Gagal memuat daftar pengguna';
+    toast.error(loadError.value);
   } finally {
-    isLoading.value = false;
+    if (requestId === latestRequestId) {
+      isLoading.value = false;
+    }
   }
 }
 
 async function handleCreateUser() {
+  if (!authStore.isAdmin || isSubmitting.value) return;
+
   const payload = {
     name: newUser.name.trim(),
-    email: newUser.email.trim(),
+    email: newUser.email.trim().toLowerCase(),
     role: newUser.role,
   };
 
-  if (!payload.name || !payload.email) {
-    toast.error('Nama dan email wajib diisi');
+  if (!payload.name) {
+    toast.error('Nama wajib diisi');
+    return;
+  }
+
+  if (!payload.email) {
+    toast.error('Email wajib diisi');
+    return;
+  }
+
+  if (!EMAIL_REGEX.test(payload.email)) {
+    toast.error('Format email tidak valid');
+    return;
+  }
+
+  if (!['USER', 'ADMIN'].includes(payload.role)) {
+    toast.error('Role tidak valid');
     return;
   }
 
   isSubmitting.value = true;
   try {
     const response = await userService.createUser(payload);
-    createdResult.value = response.data.data;
+    const data = response.data?.data;
+
     showCreateForm.value = false;
-    newUser.name = '';
-    newUser.email = '';
-    newUser.role = 'USER';
+    resetNewUserForm();
+
+    if (data?.temporaryPassword) {
+      createdResult.value = {
+        user: data.user || { name: payload.name, email: payload.email },
+        temporaryPassword: data.temporaryPassword,
+      };
+    } else {
+      toast.success(`Akun ${payload.name} berhasil dibuat`);
+    }
+
     loadUsers();
   } catch (err) {
-    toast.error(err.response?.data?.message || 'Gagal membuat akun baru');
+    const firstFieldError =
+      err.response?.data?.errors?.[0]?.message ||
+      err.response?.data?.data?.[0]?.message;
+
+    toast.error(
+      firstFieldError ||
+        err.response?.data?.message ||
+        'Gagal membuat akun baru',
+    );
   } finally {
     isSubmitting.value = false;
   }
 }
 
 function askStatus(user) {
+  if (!authStore.isAdmin || isUpdatingStatus.value || isResettingPassword.value) return;
   if (isCurrentUser(user)) {
     toast.error('Anda tidak dapat menonaktifkan akun sendiri');
     return;
@@ -72,7 +141,13 @@ function askStatus(user) {
   statusTarget.value = user;
 }
 
+function cancelStatus() {
+  if (isUpdatingStatus.value) return;
+  statusTarget.value = null;
+}
+
 function askReset(user) {
+  if (!authStore.isAdmin || isUpdatingStatus.value || isResettingPassword.value) return;
   if (isCurrentUser(user)) {
     toast.error('Gunakan menu Ubah Password untuk mengganti password akun sendiri');
     return;
@@ -80,52 +155,112 @@ function askReset(user) {
   resetTarget.value = user;
 }
 
+function cancelReset() {
+  if (isResettingPassword.value) return;
+  resetTarget.value = null;
+}
+
 async function confirmStatus() {
-  if (!statusTarget.value) return;
-  const nextActive = !statusTarget.value.isActive;
+  if (!authStore.isAdmin || isUpdatingStatus.value || !statusTarget.value) return;
+
+  const target = statusTarget.value;
+  const nextActive = !target.isActive;
+
+  isUpdatingStatus.value = true;
   try {
-    await userService.setUserActive(statusTarget.value.id, nextActive);
-    toast.success(`Akun ${statusTarget.value.name} berhasil ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}`);
+    await userService.setUserActive(target.id, nextActive);
+    toast.success(`Akun ${target.name || '-'} berhasil ${nextActive ? 'diaktifkan' : 'dinonaktifkan'}`);
     statusTarget.value = null;
     loadUsers();
   } catch (err) {
     toast.error(err.response?.data?.message || 'Gagal mengubah status akun');
     statusTarget.value = null;
+  } finally {
+    isUpdatingStatus.value = false;
   }
 }
 
 async function confirmReset() {
-  if (!resetTarget.value) return;
+  if (!authStore.isAdmin || isResettingPassword.value || !resetTarget.value) return;
+
+  const target = resetTarget.value;
+
+  isResettingPassword.value = true;
   try {
-    const response = await userService.resetPassword(resetTarget.value.id);
-    resetResult.value = { user: resetTarget.value, temporaryPassword: response.data.data.temporaryPassword };
+    const response = await userService.resetPassword(target.id);
+    const temporaryPassword = response.data?.data?.temporaryPassword;
+
     resetTarget.value = null;
+
+    if (temporaryPassword) {
+      resetResult.value = {
+        user: target,
+        temporaryPassword,
+      };
+    } else {
+      toast.success(`Password ${target.name || 'pengguna'} berhasil direset`);
+    }
+
     loadUsers();
   } catch (err) {
     toast.error(err.response?.data?.message || 'Gagal mereset password');
     resetTarget.value = null;
+  } finally {
+    isResettingPassword.value = false;
   }
 }
 
-async function copyResetPassword() {
+async function copyToClipboard(text, fallbackMessage) {
+  if (!text) {
+    toast.error('Password sementara tidak tersedia');
+    return;
+  }
+
   try {
-    await navigator.clipboard.writeText(resetResult.value.temporaryPassword);
-    toast.success('Password berhasil disalin');
-  } catch (err) {
-    toast.error('Gagal menyalin password');
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      toast.success('Password berhasil disalin');
+      return;
+    }
+
+    const textarea = document.createElement('textarea');
+    textarea.value = text;
+    textarea.setAttribute('readonly', '');
+    textarea.style.position = 'fixed';
+    textarea.style.opacity = '0';
+    document.body.appendChild(textarea);
+    textarea.select();
+    const copied = document.execCommand('copy');
+    document.body.removeChild(textarea);
+
+    if (copied) {
+      toast.success('Password berhasil disalin');
+    } else {
+      toast.error(fallbackMessage);
+    }
+  } catch {
+    toast.error(fallbackMessage);
   }
 }
 
-async function copyPassword() {
-  try {
-    await navigator.clipboard.writeText(createdResult.value.temporaryPassword);
-    toast.success('Password berhasil disalin');
-  } catch (err) {
-    toast.error('Gagal menyalin, silakan salin manual');
-  }
+function copyPassword() {
+  return copyToClipboard(
+    createdResult.value?.temporaryPassword,
+    'Gagal menyalin, silakan salin manual',
+  );
+}
+
+function copyResetPassword() {
+  return copyToClipboard(
+    resetResult.value?.temporaryPassword,
+    'Gagal menyalin password, silakan salin manual',
+  );
 }
 
 onMounted(loadUsers);
+onBeforeUnmount(() => {
+  latestRequestId += 1;
+});
 </script>
 
 <template>
@@ -135,11 +270,19 @@ onMounted(loadUsers);
         <h1>Kelola Pengguna</h1>
         <p class="page-subtitle">Buat dan kelola akun untuk tim Divisi TJSL.</p>
       </div>
-      <button class="btn-primary" @click="showCreateForm = true">+ Tambah Pengguna</button>
+      <button v-if="authStore.isAdmin" type="button" class="btn-primary" @click="openCreateForm">
+        + Tambah Pengguna
+      </button>
     </header>
 
     <div class="table-card">
       <p v-if="isLoading" class="state-text">Memuat daftar pengguna...</p>
+
+      <div v-else-if="loadError" class="error-state">
+        <p class="error-title">Gagal Memuat Daftar Pengguna</p>
+        <p class="error-desc">{{ loadError }}</p>
+        <button type="button" class="btn-secondary" @click="loadUsers">Coba Lagi</button>
+      </div>
 
       <template v-else>
         <!-- Tampilan Tabel (Desktop) -->
@@ -160,32 +303,49 @@ onMounted(loadUsers);
               <tr v-if="users.length === 0">
                 <td colspan="7" class="state-text">Belum ada pengguna terdaftar.</td>
               </tr>
-              <tr v-for="u in users" :key="u.id">
-                <td>
-                  {{ u.name }}
-                  <span v-if="isCurrentUser(u)" class="self-badge">Anda</span>
-                </td>
-                <td>{{ u.email }}</td>
-                <td>
-                  <span class="role-badge" :class="u.role === 'ADMIN' ? 'role--admin' : 'role--user'">{{ u.role }}</span>
-                </td>
-                <td>
-                  <span :class="u.isActive ? 'status-ok' : 'status-off'">
-                    {{ u.isActive ? 'Aktif' : 'Nonaktif' }}
-                  </span>
-                </td>
-                <td>{{ u.mustChangePassword ? 'Ya' : 'Tidak' }}</td>
-                <td>{{ formatDate(u.createdAt) }}</td>
-                <td>
-                  <span v-if="isCurrentUser(u)" class="self-note">Akun aktif Anda</span>
-                  <div v-else class="action-stack">
-                    <button class="link-btn" :class="u.isActive ? 'link-btn--danger' : 'link-btn--success'" @click="askStatus(u)">
-                      {{ u.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
-                    </button>
-                    <button class="link-btn" @click="askReset(u)">Reset Password</button>
-                  </div>
-                </td>
-              </tr>
+              <template v-else>
+                <tr v-for="u in users" :key="u.id">
+                  <td class="cell-wrap">
+                    {{ u.name || '-' }}
+                    <span v-if="isCurrentUser(u)" class="self-badge">Anda</span>
+                  </td>
+                  <td class="cell-email">{{ u.email || '-' }}</td>
+                  <td>
+                    <span class="role-badge" :class="u.role === 'ADMIN' ? 'role--admin' : 'role--user'">
+                      {{ u.role || '-' }}
+                    </span>
+                  </td>
+                  <td>
+                    <span :class="u.isActive ? 'status-ok' : 'status-off'">
+                      {{ u.isActive ? 'Aktif' : 'Nonaktif' }}
+                    </span>
+                  </td>
+                  <td>{{ u.mustChangePassword ? 'Ya' : 'Tidak' }}</td>
+                  <td>{{ u.createdAt ? formatDate(u.createdAt) : '-' }}</td>
+                  <td>
+                    <span v-if="isCurrentUser(u)" class="self-note">Akun aktif Anda</span>
+                    <div v-else class="action-stack">
+                      <button
+                        type="button"
+                        class="link-btn"
+                        :class="u.isActive ? 'link-btn--danger' : 'link-btn--success'"
+                        :disabled="isUpdatingStatus || isResettingPassword"
+                        @click="askStatus(u)"
+                      >
+                        {{ u.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
+                      </button>
+                      <button
+                        type="button"
+                        class="link-btn"
+                        :disabled="isUpdatingStatus || isResettingPassword"
+                        @click="askReset(u)"
+                      >
+                        Reset Password
+                      </button>
+                    </div>
+                  </td>
+                </tr>
+              </template>
             </tbody>
           </table>
         </div>
@@ -193,61 +353,78 @@ onMounted(loadUsers);
         <!-- Tampilan Kartu (Mobile) -->
         <div class="mobile-cards mobile-only">
           <p v-if="users.length === 0" class="state-text">Belum ada pengguna terdaftar.</p>
-          <article
-            v-else
-            v-for="u in users"
-            :key="`m-${u.id}`"
-            class="user-card"
-          >
-            <div class="user-card-top">
-              <span class="role-badge" :class="u.role === 'ADMIN' ? 'role--admin' : 'role--user'">{{ u.role }}</span>
-              <span class="user-card-status" :class="u.isActive ? 'status-ok' : 'status-off'">
-                {{ u.isActive ? 'Aktif' : 'Nonaktif' }}
-              </span>
-            </div>
-
-            <div class="user-card-identity">
-              <h3 class="user-card-name">
-                {{ u.name }}
-                <span v-if="isCurrentUser(u)" class="self-badge">Anda</span>
-              </h3>
-              <p class="user-card-email">{{ u.email }}</p>
-            </div>
-
-            <dl class="user-card-grid">
-              <div>
-                <dt>Wajib Ganti Password</dt>
-                <dd>{{ u.mustChangePassword ? 'Ya' : 'Tidak' }}</dd>
+          <template v-else>
+            <article
+              v-for="u in users"
+              :key="`m-${u.id}`"
+              class="user-card"
+            >
+              <div class="user-card-top">
+                <span class="role-badge" :class="u.role === 'ADMIN' ? 'role--admin' : 'role--user'">
+                  {{ u.role || '-' }}
+                </span>
+                <span class="user-card-status" :class="u.isActive ? 'status-ok' : 'status-off'">
+                  {{ u.isActive ? 'Aktif' : 'Nonaktif' }}
+                </span>
               </div>
-              <div>
-                <dt>Dibuat</dt>
-                <dd>{{ formatDate(u.createdAt) }}</dd>
-              </div>
-            </dl>
 
-            <div class="user-card-actions">
-              <span v-if="isCurrentUser(u)" class="self-note">Akun aktif Anda</span>
-              <template v-else>
-                <button
-                  class="card-action-btn"
-                  :class="u.isActive ? 'card-action-btn--danger' : 'card-action-btn--success'"
-                  @click="askStatus(u)"
-                >
-                  {{ u.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
-                </button>
-                <button class="card-action-btn" @click="askReset(u)">
-                  Reset Password
-                </button>
-              </template>
-            </div>
-          </article>
+              <div class="user-card-identity">
+                <h3 class="user-card-name">
+                  {{ u.name || '-' }}
+                  <span v-if="isCurrentUser(u)" class="self-badge">Anda</span>
+                </h3>
+                <p class="user-card-email">{{ u.email || '-' }}</p>
+              </div>
+
+              <dl class="user-card-grid">
+                <div>
+                  <dt>Wajib Ganti Password</dt>
+                  <dd>{{ u.mustChangePassword ? 'Ya' : 'Tidak' }}</dd>
+                </div>
+                <div>
+                  <dt>Dibuat</dt>
+                  <dd>{{ u.createdAt ? formatDate(u.createdAt) : '-' }}</dd>
+                </div>
+              </dl>
+
+              <div class="user-card-actions">
+                <span v-if="isCurrentUser(u)" class="self-note">Akun aktif Anda</span>
+                <template v-else>
+                  <button
+                    type="button"
+                    class="card-action-btn"
+                    :class="u.isActive ? 'card-action-btn--danger' : 'card-action-btn--success'"
+                    :disabled="isUpdatingStatus || isResettingPassword"
+                    @click="askStatus(u)"
+                  >
+                    {{ u.isActive ? 'Nonaktifkan' : 'Aktifkan' }}
+                  </button>
+                  <button
+                    type="button"
+                    class="card-action-btn"
+                    :disabled="isUpdatingStatus || isResettingPassword"
+                    @click="askReset(u)"
+                  >
+                    Reset Password
+                  </button>
+                </template>
+              </div>
+            </article>
+          </template>
         </div>
       </template>
     </div>
 
     <Teleport to="body">
-      <div v-if="showCreateForm" class="overlay" @click.self="showCreateForm = false">
-        <form class="modal" @submit.prevent="handleCreateUser">
+      <div v-if="showCreateForm" class="overlay" @click.self="closeCreateForm">
+        <form
+          class="modal"
+          role="dialog"
+          aria-modal="true"
+          novalidate
+          autocomplete="off"
+          @submit.prevent="handleCreateUser"
+        >
           <h3>Tambah Pengguna Baru</h3>
           <p class="modal-hint">
             Password sementara akan dibuat otomatis secara acak, dan hanya ditampilkan sekali
@@ -256,11 +433,11 @@ onMounted(loadUsers);
 
           <label class="field">
             <span class="field-label">Nama</span>
-            <input v-model="newUser.name" type="text" :disabled="isSubmitting" />
+            <input v-model="newUser.name" type="text" autocomplete="off" :disabled="isSubmitting" />
           </label>
           <label class="field">
             <span class="field-label">Email</span>
-            <input v-model="newUser.email" type="email" :disabled="isSubmitting" />
+            <input v-model="newUser.email" type="email" autocomplete="off" :disabled="isSubmitting" />
           </label>
           <label class="field">
             <span class="field-label">Role</span>
@@ -271,7 +448,7 @@ onMounted(loadUsers);
           </label>
 
           <div class="modal-actions">
-            <button type="button" class="btn-secondary" :disabled="isSubmitting" @click="showCreateForm = false">
+            <button type="button" class="btn-secondary" :disabled="isSubmitting" @click="closeCreateForm">
               Batal
             </button>
             <button type="submit" class="btn-primary" :disabled="isSubmitting">
@@ -283,18 +460,18 @@ onMounted(loadUsers);
     </Teleport>
 
     <Teleport to="body">
-      <div v-if="createdResult" class="overlay" @click.self="createdResult = null">
-        <div class="modal">
+      <div v-if="createdResult" class="overlay">
+        <div class="modal" role="dialog" aria-modal="true">
           <h3>Akun Berhasil Dibuat</h3>
           <p class="modal-hint">
-            Sampaikan kredensial ini ke <strong>{{ createdResult.user.name }}</strong> lewat jalur aman.
+            Sampaikan kredensial ini ke <strong>{{ createdResult.user?.name || '-' }}</strong> lewat jalur aman.
             Password ini tidak akan ditampilkan lagi setelah jendela ini ditutup.
           </p>
 
           <div class="credential-box">
             <div class="credential-row">
               <span>Email</span>
-              <strong>{{ createdResult.user.email }}</strong>
+              <strong>{{ createdResult.user?.email || '-' }}</strong>
             </div>
             <div class="credential-row">
               <span>Password Sementara</span>
@@ -303,8 +480,8 @@ onMounted(loadUsers);
           </div>
 
           <div class="modal-actions">
-            <button class="btn-secondary" @click="copyPassword">Salin Password</button>
-            <button class="btn-primary" @click="createdResult = null">Selesai</button>
+            <button type="button" class="btn-secondary" @click="copyPassword">Salin Password</button>
+            <button type="button" class="btn-primary" @click="createdResult = null">Selesai</button>
           </div>
         </div>
       </div>
@@ -313,31 +490,31 @@ onMounted(loadUsers);
     <ConfirmDialog
       :show="!!statusTarget"
       :title="statusTarget?.isActive ? 'Nonaktifkan Pengguna' : 'Aktifkan Pengguna'"
-      :message="`Akun &quot;${statusTarget?.name}&quot; akan ${statusTarget?.isActive ? 'dinonaktifkan dan tidak dapat login' : 'diaktifkan kembali'}.`"
+      :message="`Akun &quot;${statusTarget?.name || '-'}&quot; akan ${statusTarget?.isActive ? 'dinonaktifkan dan tidak dapat login' : 'diaktifkan kembali'}.`"
       :confirm-label="statusTarget?.isActive ? 'Nonaktifkan' : 'Aktifkan'"
       :danger="!!statusTarget?.isActive"
       @confirm="confirmStatus"
-      @cancel="statusTarget = null"
+      @cancel="cancelStatus"
     />
 
     <ConfirmDialog
       :show="!!resetTarget"
       title="Reset Password"
-      :message="`Password ${resetTarget?.name} akan dibuat ulang. Pengguna wajib mengganti password saat login berikutnya.`"
+      :message="`Password ${resetTarget?.name || '-'} akan dibuat ulang. Pengguna wajib mengganti password saat login berikutnya.`"
       confirm-label="Reset Password"
       @confirm="confirmReset"
-      @cancel="resetTarget = null"
+      @cancel="cancelReset"
     />
 
     <Teleport to="body">
-      <div v-if="resetResult" class="overlay" @click.self="resetResult = null">
-        <div class="modal">
+      <div v-if="resetResult" class="overlay">
+        <div class="modal" role="dialog" aria-modal="true">
           <h3>Password Berhasil Direset</h3>
           <p class="modal-hint">Password sementara hanya ditampilkan sekali. Sampaikan melalui jalur aman.</p>
           <div class="credential-box">
             <div class="credential-row">
               <span>Email</span>
-              <strong>{{ resetResult.user.email }}</strong>
+              <strong>{{ resetResult.user?.email || '-' }}</strong>
             </div>
             <div class="credential-row">
               <span>Password Sementara</span>
@@ -345,8 +522,8 @@ onMounted(loadUsers);
             </div>
           </div>
           <div class="modal-actions">
-            <button class="btn-secondary" @click="copyResetPassword">Salin Password</button>
-            <button class="btn-primary" @click="resetResult = null">Selesai</button>
+            <button type="button" class="btn-secondary" @click="copyResetPassword">Salin Password</button>
+            <button type="button" class="btn-primary" @click="resetResult = null">Selesai</button>
           </div>
         </div>
       </div>
@@ -388,6 +565,11 @@ onMounted(loadUsers);
   font-size: var(--text-sm);
   font-weight: 600;
   white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-primary-700);
 }
 
 .table-card {
@@ -412,6 +594,28 @@ onMounted(loadUsers);
   margin: 0;
 }
 
+.error-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  padding: var(--space-6) var(--space-4);
+  text-align: center;
+}
+
+.error-title {
+  margin: 0;
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--color-ink-700);
+}
+
+.error-desc {
+  margin: 0;
+  font-size: var(--text-sm);
+  color: var(--color-ink-500);
+}
+
 table {
   width: 100%;
   border-collapse: collapse;
@@ -432,6 +636,14 @@ th {
 td {
   padding: var(--space-3);
   border-bottom: 1px solid var(--color-border);
+}
+
+.cell-wrap {
+  word-break: break-word;
+}
+
+.cell-email {
+  word-break: break-all;
 }
 
 .self-badge {
@@ -488,9 +700,15 @@ td {
 .link-btn {
   background: none;
   border: none;
+  padding: 0;
   font-size: var(--text-sm);
   font-weight: 500;
   cursor: pointer;
+}
+
+.link-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .link-btn--success {
@@ -591,6 +809,11 @@ td {
   cursor: pointer;
 }
 
+.card-action-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .card-action-btn--success {
   color: #14845c;
   border-color: #bfe8d2;
@@ -612,6 +835,8 @@ td {
   justify-content: center;
   z-index: 11000;
   padding: var(--space-4);
+  overflow-y: auto;
+  box-sizing: border-box;
 }
 
 .modal {
@@ -620,6 +845,8 @@ td {
   padding: var(--space-6);
   max-width: 420px;
   width: 100%;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   box-sizing: border-box;
   box-shadow: var(--shadow-lg);
   display: flex;
@@ -700,6 +927,11 @@ td {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 500;
+  cursor: pointer;
+}
+
+.btn-secondary:hover:not(:disabled) {
+  background: var(--color-surface-muted);
 }
 
 .btn-primary:disabled,
