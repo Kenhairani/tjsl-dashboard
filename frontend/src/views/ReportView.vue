@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, watch, onMounted, onBeforeUnmount } from 'vue';
+import { computed, reactive, ref, watch, nextTick, onMounted, onBeforeUnmount } from 'vue';
 import { useToast } from '../composables/useToast';
 import reportService from '../services/report.service';
 import { formatCurrency } from '../utils/format';
@@ -28,8 +28,11 @@ const results = ref([]);
 const isLoading = ref(false);
 const isExporting = ref(false);
 const hasSearched = ref(false);
+const loadError = ref(false);
 
 let filterDebounceTimer = null;
+let latestRequestId = 0;
+let isResetting = false;
 
 function handleYearInput(event) {
   filters.tahun = event.target.value.replace(/\D/g, '').slice(0, 4);
@@ -47,23 +50,31 @@ function buildParams() {
 }
 
 async function handleSearch() {
+  const requestId = ++latestRequestId;
   const params = buildParams();
   isLoading.value = true;
+  loadError.value = false;
   hasSearched.value = true;
   try {
     const response = await reportService.getProgramsReport(params);
-    results.value = response.data.data;
+    if (requestId !== latestRequestId) return;
+    results.value = Array.isArray(response.data?.data) ? response.data.data : [];
     appliedParams.value = params;
   } catch (err) {
-    toast.error('Gagal memuat data laporan');
+    if (requestId !== latestRequestId) return;
+    loadError.value = true;
+    toast.error(err.response?.data?.message || 'Gagal memuat data laporan');
   } finally {
-    isLoading.value = false;
+    if (requestId === latestRequestId) {
+      isLoading.value = false;
+    }
   }
 }
 
 watch(
   [() => filters.tahun, () => filters.jenis, () => filters.unitPelaksana],
   () => {
+    if (isResetting) return;
     clearTimeout(filterDebounceTimer);
     filterDebounceTimer = setTimeout(handleSearch, 400);
   },
@@ -72,18 +83,24 @@ watch(
 watch(
   [() => filters.status, () => filters.statusPengajuan],
   () => {
+    if (isResetting) return;
     clearTimeout(filterDebounceTimer);
     handleSearch();
   },
 );
 
-function handleReset() {
+async function handleReset() {
   clearTimeout(filterDebounceTimer);
+  isResetting = true;
   Object.keys(filters).forEach((key) => { filters[key] = ''; });
+  await nextTick();
+  isResetting = false;
   handleSearch();
 }
 
 async function handleExport() {
+  if (isExporting.value || isLoading.value) return;
+
   if (results.value.length === 0) {
     toast.error('Tidak ada data untuk diexport, coba ubah filter');
     return;
@@ -98,7 +115,7 @@ async function handleExport() {
     });
     const url = window.URL.createObjectURL(blob);
 
-    const disposition = response.headers['content-disposition'] || '';
+    const disposition = response.headers?.['content-disposition'] || '';
     const match = disposition.match(/filename="?([^"]+)"?/);
     const filename = match ? match[1] : `Rekap_TJSL_${Date.now()}.xlsx`;
 
@@ -108,11 +125,11 @@ async function handleExport() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    window.URL.revokeObjectURL(url);
+    setTimeout(() => window.URL.revokeObjectURL(url), 1000);
 
     toast.success('File Excel berhasil didownload');
   } catch (err) {
-    toast.error('Gagal mengexport data ke Excel');
+    toast.error(err.response?.data?.message || 'Gagal mengexport data ke Excel');
   } finally {
     isExporting.value = false;
   }
@@ -218,19 +235,29 @@ onBeforeUnmount(() => clearTimeout(filterDebounceTimer));
             <tr v-if="isLoading">
               <td colspan="8" class="empty-state">Memuat data...</td>
             </tr>
+            <tr v-else-if="loadError">
+              <td colspan="8" class="empty-state">
+                <p class="error-text">Gagal memuat data laporan.</p>
+                <button type="button" class="btn-retry" @click="handleSearch">
+                  Coba Lagi
+                </button>
+              </td>
+            </tr>
             <tr v-else-if="hasSearched && results.length === 0">
               <td colspan="8" class="empty-state">Tidak ada data yang cocok dengan filter ini.</td>
             </tr>
-            <tr v-for="(item, index) in results" :key="item.id">
-              <td>{{ index + 1 }}</td>
-              <td>{{ item.tahun }}</td>
-              <td class="col-judul">{{ item.judulProgram }}</td>
-              <td>{{ item.applicant?.namaPemohon || '-' }}</td>
-              <td>{{ item.unitPelaksana || '-' }}</td>
-              <td>{{ formatCurrency(item.proposal?.nominalBantuan) }}</td>
-              <td><StatusBadge :status="item.statusProgram" /></td>
-              <td>{{ item.statusPengajuan }}</td>
-            </tr>
+            <template v-else>
+              <tr v-for="(item, index) in results" :key="item.id">
+                <td>{{ index + 1 }}</td>
+                <td>{{ item.tahun }}</td>
+                <td class="col-judul">{{ item.judulProgram }}</td>
+                <td>{{ item.applicant?.namaPemohon || '-' }}</td>
+                <td>{{ item.unitPelaksana || '-' }}</td>
+                <td>{{ formatCurrency(item.proposal?.nominalBantuan) }}</td>
+                <td><StatusBadge :status="item.statusProgram" /></td>
+                <td>{{ item.statusPengajuan }}</td>
+              </tr>
+            </template>
           </tbody>
         </table>
       </div>
@@ -238,6 +265,12 @@ onBeforeUnmount(() => clearTimeout(filterDebounceTimer));
       <!-- Tampilan Kartu (Mobile) -->
       <div class="mobile-cards mobile-only">
         <div v-if="isLoading" class="empty-state">Memuat data...</div>
+        <div v-else-if="loadError" class="empty-state">
+          <p class="error-text">Gagal memuat data laporan.</p>
+          <button type="button" class="btn-retry" @click="handleSearch">
+            Coba Lagi
+          </button>
+        </div>
         <div v-else-if="hasSearched && results.length === 0" class="empty-state">
           Tidak ada data yang cocok dengan filter ini.
         </div>
@@ -426,6 +459,26 @@ td {
   text-align: center;
   padding: var(--space-6);
   color: var(--color-ink-500);
+}
+
+.error-text {
+  margin: 0 0 var(--space-3);
+  color: var(--color-danger-600);
+}
+
+.btn-retry {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: var(--color-primary-600);
+  color: #fff;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.btn-retry:hover {
+  filter: brightness(0.95);
 }
 
 /* Mobile Card Styles */
