@@ -37,6 +37,15 @@ function resetForm() {
   form.dokumenPendukung = '';
 }
 
+function isValidHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return ['http:', 'https:'].includes(parsed.protocol) && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 watch(
   [() => props.editingItem, () => props.show, () => props.defaultPeriode],
   ([item, isOpen]) => {
@@ -63,13 +72,15 @@ watch(
 async function loadUsers() {
   try {
     const response = await userService.getUsers();
-    users.value = response.data.data.filter((u) => u.isActive);
+    users.value = (response.data?.data || []).filter((u) => u.isActive);
   } catch (err) {
     users.value = [];
   }
 }
 
 async function handleSubmit() {
+  if (isSubmitting.value) return;
+
   if (!form.periode) {
     toast.error('Periode monitoring wajib dipilih');
     return;
@@ -85,6 +96,12 @@ async function handleSubmit() {
     return;
   }
 
+  const trimmedDocUrl = form.dokumenPendukung.trim();
+  if (trimmedDocUrl && !isValidHttpUrl(trimmedDocUrl)) {
+    toast.error('Format link dokumen pendukung tidak valid. Gunakan http:// atau https://');
+    return;
+  }
+
   isSubmitting.value = true;
 
   try {
@@ -93,9 +110,9 @@ async function handleSubmit() {
       hasilMonitoring: form.hasilMonitoring.trim(),
       catatan: form.catatan.trim(),
       tindakLanjut: form.tindakLanjut.trim(),
-      dokumenPendukung: form.dokumenPendukung.trim(),
+      dokumenPendukung: trimmedDocUrl,
       tanggalMonitoring: form.tanggalMonitoring,
-      petugasId: form.petugasId || undefined,
+      petugasId: form.petugasId ? Number(form.petugasId) : undefined,
     };
 
     if (props.editingItem) {
@@ -130,6 +147,7 @@ async function handleSubmit() {
 }
 
 function handleClose() {
+  if (isSubmitting.value) return;
   resetForm();
   emit('close');
 }
@@ -146,6 +164,8 @@ onMounted(loadUsers);
     >
       <form
         class="monitoring-modal"
+        role="dialog"
+        aria-modal="true"
         @submit.prevent="handleSubmit"
       >
         <div class="modal-header">
@@ -309,7 +329,7 @@ onMounted(loadUsers);
 
               <input
                 v-model="form.dokumenPendukung"
-                type="text"
+                type="url"
                 placeholder="https://..."
                 :disabled="isSubmitting"
               />
