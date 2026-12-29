@@ -16,6 +16,7 @@ const program = ref(null);
 const documents = ref([]);
 const ringkasan = ref({ totalDokumen: 0, totalTersedia: 0 });
 const isLoading = ref(true);
+const loadError = ref(false);
 
 const activeDocument = ref(null);
 const deleteTarget = ref(null);
@@ -61,8 +62,13 @@ const progressPercent = computed(() => {
   );
 });
 
+function closeActionMenu(event) {
+  event?.currentTarget?.closest('details')?.removeAttribute('open');
+}
+
 async function loadData() {
   isLoading.value = true;
+  loadError.value = false;
   try {
     const [programRes, documentsRes] = await Promise.all([
       programService.getProgramById(route.params.id),
@@ -77,6 +83,7 @@ async function loadData() {
     };
   } catch (err) {
     console.error('Gagal memuat data dokumen:', err);
+    loadError.value = true;
     toast.error(err.response?.data?.message || 'Gagal memuat data dokumen');
   } finally {
     isLoading.value = false;
@@ -145,7 +152,8 @@ async function addDocumentType() {
   }
 }
 
-function openManageModal(doc) {
+function openManageModal(doc, event) {
+  closeActionMenu(event);
   activeDocument.value = doc;
 }
 
@@ -160,9 +168,12 @@ async function handleSaved() {
 
 async function openDocumentLink(doc) {
   if (doc.sourceType !== 'FILE') {
-    if (doc.externalUrl) {
-      window.open(doc.externalUrl, '_blank', 'noopener,noreferrer');
+    const rawUrl = String(doc.externalUrl || '').trim();
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+      toast.error('Link dokumen tidak valid atau belum tersedia');
+      return;
     }
+    window.open(rawUrl, '_blank', 'noopener,noreferrer');
     return;
   }
 
@@ -186,7 +197,8 @@ async function openDocumentLink(doc) {
   }
 }
 
-function askDelete(doc) {
+function askDelete(doc, event) {
+  closeActionMenu(event);
   deleteTarget.value = doc;
 }
 
@@ -200,12 +212,18 @@ async function confirmDeleteItem() {
   const doc = deleteItemTarget.value;
   const itemName = doc.documentType?.namaDokumen || 'Item dokumen';
 
+  if (!doc.documentType?.id) {
+    toast.error('Data item dokumen tidak valid');
+    deleteItemTarget.value = null;
+    return;
+  }
+
   try {
     await documentService.deleteDocumentType(
       doc.documentType.id,
       Number(route.params.id)
     );
-    toast.success(`Item dokumen \"${itemName}\" berhasil dihapus dari program ini`);
+    toast.success(`Item dokumen "${itemName}" berhasil dihapus dari program ini`);
     deleteItemTarget.value = null;
     await loadData();
   } catch (err) {
@@ -354,11 +372,11 @@ onMounted(loadData);
                       Kelola <span aria-hidden="true">⌄</span>
                     </summary>
                     <div class="action-menu-panel">
-                      <button type="button" @click="openManageModal(doc)">
+                      <button type="button" @click="openManageModal(doc, $event)">
                         <strong>Ganti Dokumen</strong>
                         <small>Ganti file atau link yang tersimpan</small>
                       </button>
-                      <button type="button" class="menu-danger" @click="askDelete(doc)">
+                      <button type="button" class="menu-danger" @click="askDelete(doc, $event)">
                         <strong>Hapus File</strong>
                         <small>Hanya menghapus file dari program ini</small>
                       </button>
@@ -418,6 +436,18 @@ onMounted(loadData);
         </div>
       </section>
     </template>
+
+    <div v-else class="error-state">
+      <p>{{ loadError ? 'Gagal memuat data dokumen program.' : 'Data program tidak ditemukan.' }}</p>
+      <div class="error-actions">
+        <router-link :to="`/programs/${route.params.id}`" class="cancel-btn">
+          ← Kembali ke Detail Program
+        </router-link>
+        <button type="button" class="save-btn" @click="loadData">
+          Coba Lagi
+        </button>
+      </div>
+    </div>
 
     <Teleport to="body">
       <div
@@ -587,6 +617,35 @@ onMounted(loadData);
 .state-text {
   color: var(--color-ink-500);
   padding: var(--space-5);
+}
+
+.error-state {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  padding: var(--space-6);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-4);
+  text-align: center;
+  color: var(--color-ink-500);
+}
+
+.error-state p {
+  margin: 0;
+  font-size: var(--text-sm);
+}
+
+.error-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.error-actions a {
+  text-decoration: none;
 }
 
 .page-header {

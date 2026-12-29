@@ -50,6 +50,8 @@ const submitting = ref(false);
 const loadingPrograms = ref(false);
 const programOptions = ref([]);
 const modalError = ref('');
+const isDragging = ref(false);
+const maxSizeMb = 10;
 
 const uploadForm = reactive({
   programId: '',
@@ -68,6 +70,15 @@ function showSuccess(msg) {
   successTimer = setTimeout(() => {
     successMessage.value = '';
   }, 4000);
+}
+
+function isValidHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return ['http:', 'https:'].includes(parsed.protocol) && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
 }
 
 async function fetchPublications(page = 1) {
@@ -130,8 +141,13 @@ function resetFilters() {
 }
 
 async function handleOpenItem(item) {
-  if (item.sourceType === 'LINK' && item.externalUrl) {
-    window.open(item.externalUrl, '_blank', 'noopener,noreferrer');
+  if (item.sourceType === 'LINK') {
+    const rawUrl = String(item.externalUrl || '').trim();
+    if (!rawUrl || !isValidHttpUrl(rawUrl)) {
+      errorMessage.value = 'Link eksternal tidak valid atau belum tersedia';
+      return;
+    }
+    window.open(rawUrl, '_blank', 'noopener,noreferrer');
     return;
   }
   try {
@@ -167,6 +183,7 @@ function getBadgeClass(namaDokumen) {
 
 async function openUploadModal() {
   modalError.value = '';
+  isDragging.value = false;
   uploadForm.programId = '';
   uploadForm.documentTypeId = documentTypes.value[0]?.id || '';
   uploadForm.mode = 'FILE';
@@ -187,12 +204,55 @@ async function openUploadModal() {
   }
 }
 
-function handleFileChange(event) {
-  const file = event.target.files?.[0] || null;
+function closeUploadModal() {
+  if (submitting.value) return;
+  showModal.value = false;
+  isDragging.value = false;
+}
+
+function validateAndSetFile(file) {
+  const allowedExt = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.doc', '.docx', '.xls', '.xlsx'];
+  const lastDot = file.name.lastIndexOf('.');
+  const ext = lastDot > 0 ? file.name.slice(lastDot).toLowerCase() : '';
+
+  if (!allowedExt.includes(ext)) {
+    modalError.value = 'Tipe file tidak didukung. Gunakan PDF, gambar, Word, atau Excel.';
+    return;
+  }
+  if (file.size === 0) {
+    modalError.value = 'File kosong tidak dapat diunggah';
+    return;
+  }
+  if (file.size > maxSizeMb * 1024 * 1024) {
+    modalError.value = `Ukuran file melebihi batas maksimal ${maxSizeMb}MB`;
+    return;
+  }
+
+  modalError.value = '';
   uploadForm.file = file;
 }
 
+function handleFileChange(event) {
+  const file = event.target.files?.[0];
+  if (file) validateAndSetFile(file);
+  event.target.value = '';
+}
+
+function handleDragOver() {
+  if (submitting.value) return;
+  isDragging.value = true;
+}
+
+function handleDrop(event) {
+  isDragging.value = false;
+  if (submitting.value) return;
+  const file = event.dataTransfer?.files?.[0];
+  if (file) validateAndSetFile(file);
+}
+
 async function submitUpload() {
+  if (submitting.value) return;
+
   modalError.value = '';
   if (!uploadForm.programId) {
     modalError.value = 'Pilih program terlebih dahulu';
@@ -206,9 +266,17 @@ async function submitUpload() {
     modalError.value = 'Pilih file yang akan diunggah';
     return;
   }
-  if (uploadForm.mode === 'LINK' && !uploadForm.externalUrl.trim()) {
-    modalError.value = 'Masukkan URL link eksternal';
-    return;
+
+  const trimmedUrl = uploadForm.externalUrl.trim();
+  if (uploadForm.mode === 'LINK') {
+    if (!trimmedUrl) {
+      modalError.value = 'Masukkan URL link eksternal';
+      return;
+    }
+    if (!isValidHttpUrl(trimmedUrl)) {
+      modalError.value = 'Format link tidak valid. Gunakan URL lengkap dengan http:// atau https://';
+      return;
+    }
   }
 
   submitting.value = true;
@@ -223,10 +291,11 @@ async function submitUpload() {
       await publicationService.uploadLink(
         uploadForm.programId,
         uploadForm.documentTypeId,
-        uploadForm.externalUrl.trim()
+        trimmedUrl
       );
     }
     showModal.value = false;
+    isDragging.value = false;
     showSuccess('Dokumentasi / publikasi berhasil disimpan');
     await fetchPublications(1);
   } catch (err) {
@@ -431,11 +500,18 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Modal Tambah Dokumentasi (Admin) -->
-    <div v-if="showModal" class="modal-backdrop" @click.self="showModal = false">
-      <div class="modal-card">
+    <div v-if="showModal" class="modal-backdrop" @click.self="closeUploadModal">
+      <div class="modal-card" role="dialog" aria-modal="true">
         <div class="modal-header">
           <h2>Tambah Publikasi / Dokumentasi</h2>
-          <button type="button" class="close-btn" @click="showModal = false">&times;</button>
+          <button
+            type="button"
+            class="close-btn"
+            :disabled="submitting"
+            @click="closeUploadModal"
+          >
+            &times;
+          </button>
         </div>
 
         <div v-if="modalError" class="alert alert-error">
@@ -445,7 +521,12 @@ onBeforeUnmount(() => {
         <form @submit.prevent="submitUpload" class="modal-form">
           <div class="form-group">
             <label>Pilih Program TJSL</label>
-            <select v-model="uploadForm.programId" class="input-control" :disabled="loadingPrograms" required>
+            <select
+              v-model="uploadForm.programId"
+              class="input-control"
+              :disabled="loadingPrograms || submitting"
+              required
+            >
               <option value="">
                 {{ loadingPrograms ? 'Memuat program...' : '-- Pilih Program --' }}
               </option>
@@ -457,7 +538,12 @@ onBeforeUnmount(() => {
 
           <div class="form-group">
             <label>Jenis Dokumentasi / Publikasi</label>
-            <select v-model="uploadForm.documentTypeId" class="input-control" required>
+            <select
+              v-model="uploadForm.documentTypeId"
+              class="input-control"
+              :disabled="submitting"
+              required
+            >
               <option value="">-- Pilih Jenis --</option>
               <option v-for="dt in documentTypes" :key="dt.id" :value="dt.id">
                 {{ dt.namaDokumen }}
@@ -472,6 +558,7 @@ onBeforeUnmount(() => {
                 type="button"
                 class="mode-tab"
                 :class="{ active: uploadForm.mode === 'FILE' }"
+                :disabled="submitting"
                 @click="uploadForm.mode = 'FILE'"
               >
                 Upload File
@@ -480,6 +567,7 @@ onBeforeUnmount(() => {
                 type="button"
                 class="mode-tab"
                 :class="{ active: uploadForm.mode === 'LINK' }"
+                :disabled="submitting"
                 @click="uploadForm.mode = 'LINK'"
               >
                 Link Eksternal (Drive / IG / Berita)
@@ -488,8 +576,40 @@ onBeforeUnmount(() => {
           </div>
 
           <div v-if="uploadForm.mode === 'FILE'" class="form-group">
-            <label>File Dokumentasi (Gambar / PDF)</label>
-            <input type="file" class="input-control" @change="handleFileChange" />
+            <label>File Dokumentasi (Gambar / PDF / Dokumen)</label>
+            <div
+              class="dropzone"
+              :class="{ dragging: isDragging, disabled: submitting }"
+              @dragover.prevent="handleDragOver"
+              @dragleave.prevent="isDragging = false"
+              @drop.prevent="handleDrop"
+            >
+              <template v-if="uploadForm.file">
+                <p class="file-selected">{{ uploadForm.file.name }}</p>
+                <button
+                  type="button"
+                  class="link-btn"
+                  :disabled="submitting"
+                  @click="uploadForm.file = null"
+                >
+                  Ganti file
+                </button>
+              </template>
+              <template v-else>
+                <p>Seret file ke sini, atau</p>
+                <label class="browse-btn" :class="{ disabled: submitting }">
+                  Pilih File
+                  <input
+                    type="file"
+                    accept=".pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx"
+                    :disabled="submitting"
+                    @change="handleFileChange"
+                    hidden
+                  />
+                </label>
+                <span class="hint">PDF, gambar, Word, atau Excel — maksimal {{ maxSizeMb }}MB</span>
+              </template>
+            </div>
           </div>
 
           <div v-else class="form-group">
@@ -498,12 +618,18 @@ onBeforeUnmount(() => {
               v-model="uploadForm.externalUrl"
               type="url"
               class="input-control"
+              :disabled="submitting"
               placeholder="https://drive.google.com/... atau https://instagram.com/..."
             />
           </div>
 
           <div class="modal-footer">
-            <button type="button" class="btn-secondary" @click="showModal = false">
+            <button
+              type="button"
+              class="btn-secondary"
+              :disabled="submitting"
+              @click="closeUploadModal"
+            >
               Batal
             </button>
             <button type="submit" class="btn-primary" :disabled="submitting">
@@ -724,8 +850,13 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   background: #146649;
+}
+
+.btn-primary:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .btn-secondary {
@@ -847,6 +978,11 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+.close-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 .modal-form {
   display: flex;
   flex-direction: column;
@@ -886,6 +1022,88 @@ onBeforeUnmount(() => {
   background: #DFF3E8;
   border-color: #2CB67D;
   color: #0E6E50;
+}
+
+.mode-tab:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.dropzone {
+  border: 2px dashed #C6DDD1;
+  border-radius: 12px;
+  padding: 22px 16px;
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  background: #FBFDFC;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.dropzone.dragging {
+  border-color: #1B7F5C;
+  background: #EDF8F2;
+}
+
+.dropzone.disabled {
+  opacity: 0.6;
+}
+
+.dropzone p {
+  margin: 0;
+  font-size: 13px;
+  color: #5B7F70;
+}
+
+.file-selected {
+  font-weight: 600;
+  color: #165B46 !important;
+  word-break: break-word;
+}
+
+.browse-btn {
+  padding: 7px 14px;
+  background: #1B7F5C;
+  color: #ffffff !important;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.browse-btn:hover:not(.disabled) {
+  background: #146649;
+}
+
+.browse-btn.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.hint {
+  font-size: 11px;
+  color: #6B8B7D;
+}
+
+.link-btn {
+  background: none;
+  border: none;
+  color: #1B7F5C;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.link-btn:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.link-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .modal-footer {

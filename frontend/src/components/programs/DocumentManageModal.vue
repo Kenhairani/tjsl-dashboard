@@ -1,5 +1,5 @@
 <script setup>
-import { ref, computed } from 'vue';
+import { ref, computed, watch } from 'vue';
 import { useToast } from '../../composables/useToast';
 import documentService from '../../services/document.service';
 
@@ -12,7 +12,7 @@ const props = defineProps({
 const emit = defineEmits(['close', 'saved']);
 const toast = useToast();
 
-const mode = ref('file'); 
+const mode = ref('file');
 const selectedFile = ref(null);
 const linkUrl = ref('');
 const isDragging = ref(false);
@@ -20,7 +20,7 @@ const isSubmitting = ref(false);
 const uploadProgress = ref(0);
 
 const isReplaceMode = computed(() => props.document?.status === 'TERSEDIA');
-const maxSizeMb = 10; 
+const maxSizeMb = 10;
 
 function resetState() {
   mode.value = 'file';
@@ -30,7 +30,24 @@ function resetState() {
   uploadProgress.value = 0;
 }
 
+watch(
+  () => [props.show, props.document],
+  ([isOpen, doc]) => {
+    if (!isOpen) {
+      resetState();
+      return;
+    }
+
+    resetState();
+    if (doc?.status === 'TERSEDIA' && doc?.sourceType !== 'FILE' && doc?.externalUrl) {
+      mode.value = 'link';
+      linkUrl.value = doc.externalUrl;
+    }
+  },
+);
+
 function handleClose() {
+  if (isSubmitting.value) return;
   resetState();
   emit('close');
 }
@@ -38,20 +55,32 @@ function handleClose() {
 function handleFileSelect(event) {
   const file = event.target.files?.[0];
   if (file) validateAndSetFile(file);
+  event.target.value = '';
+}
+
+function handleDragOver() {
+  if (isSubmitting.value) return;
+  isDragging.value = true;
 }
 
 function handleDrop(event) {
   isDragging.value = false;
+  if (isSubmitting.value) return;
   const file = event.dataTransfer.files?.[0];
   if (file) validateAndSetFile(file);
 }
 
 function validateAndSetFile(file) {
   const allowedExt = ['.pdf', '.jpg', '.jpeg', '.png', '.webp', '.doc', '.docx', '.xls', '.xlsx'];
-  const ext = `.${file.name.split('.').pop().toLowerCase()}`;
+  const lastDot = file.name.lastIndexOf('.');
+  const ext = lastDot > 0 ? file.name.slice(lastDot).toLowerCase() : '';
 
   if (!allowedExt.includes(ext)) {
     toast.error('Tipe file tidak didukung. Gunakan PDF, gambar, Word, atau Excel.');
+    return;
+  }
+  if (file.size === 0) {
+    toast.error('File kosong tidak dapat diupload');
     return;
   }
   if (file.size > maxSizeMb * 1024 * 1024) {
@@ -61,18 +90,31 @@ function validateAndSetFile(file) {
   selectedFile.value = file;
 }
 
+function isValidHttpUrl(rawUrl) {
+  try {
+    const parsed = new URL(rawUrl);
+    return ['http:', 'https:'].includes(parsed.protocol) && Boolean(parsed.hostname);
+  } catch {
+    return false;
+  }
+}
+
 async function handleSubmit() {
+  if (isSubmitting.value || !props.document) return;
+
   if (mode.value === 'file' && !selectedFile.value) {
     toast.error('Pilih file terlebih dahulu');
     return;
   }
+
+  const trimmedUrl = linkUrl.value.trim();
   if (mode.value === 'link') {
-    if (!linkUrl.value.trim()) {
+    if (!trimmedUrl) {
       toast.error('Link tidak boleh kosong');
       return;
     }
-    if (!/^https?:\/\//i.test(linkUrl.value.trim())) {
-      toast.error('Link harus diawali dengan http:// atau https://');
+    if (!isValidHttpUrl(trimmedUrl)) {
+      toast.error('Format link tidak valid. Gunakan URL lengkap dengan http:// atau https://');
       return;
     }
   }
@@ -89,12 +131,12 @@ async function handleSubmit() {
         await documentService.uploadFile(props.programId, props.document.documentTypeId, selectedFile.value, onProgress);
       }
     } else if (isReplaceMode.value) {
-      await documentService.replaceWithLink(props.document.id, linkUrl.value.trim());
+      await documentService.replaceWithLink(props.document.id, trimmedUrl);
     } else {
-      await documentService.uploadLink(props.programId, props.document.documentTypeId, linkUrl.value.trim());
+      await documentService.uploadLink(props.programId, props.document.documentTypeId, trimmedUrl);
     }
 
-    toast.success(`Dokumen "${props.document.documentType.namaDokumen}" berhasil disimpan`);
+    toast.success(`Dokumen "${props.document.documentType?.namaDokumen || 'Dokumen'}" berhasil disimpan`);
     resetState();
     emit('saved');
   } catch (err) {
@@ -108,14 +150,15 @@ async function handleSubmit() {
 <template>
   <Teleport to="body">
     <div v-if="show && document" class="overlay" @click.self="handleClose">
-      <div class="modal">
+      <div class="modal" role="dialog" aria-modal="true">
         <div class="modal-header">
           <h3>{{ isReplaceMode ? 'Ganti Dokumen' : 'Upload Dokumen' }}</h3>
-          <span class="doc-name">{{ document.documentType.namaDokumen }}</span>
+          <span class="doc-name">{{ document.documentType?.namaDokumen }}</span>
         </div>
 
         <div class="mode-toggle">
           <button
+            type="button"
             class="toggle-btn"
             :class="{ active: mode === 'file' }"
             :disabled="isSubmitting"
@@ -124,6 +167,7 @@ async function handleSubmit() {
             Upload File
           </button>
           <button
+            type="button"
             class="toggle-btn"
             :class="{ active: mode === 'link' }"
             :disabled="isSubmitting"
@@ -137,7 +181,7 @@ async function handleSubmit() {
           <div
             class="dropzone"
             :class="{ dragging: isDragging, disabled: isSubmitting }"
-            @dragover.prevent="isDragging = true"
+            @dragover.prevent="handleDragOver"
             @dragleave.prevent="isDragging = false"
             @drop.prevent="handleDrop"
           >
@@ -149,7 +193,7 @@ async function handleSubmit() {
             </template>
             <template v-else>
               <p>Seret file ke sini, atau</p>
-              <label class="browse-btn">
+              <label class="browse-btn" :class="{ disabled: isSubmitting }">
                 Pilih File
                 <input
                   type="file"
@@ -182,8 +226,8 @@ async function handleSubmit() {
         </div>
 
         <div class="modal-actions">
-          <button class="btn-secondary" :disabled="isSubmitting" @click="handleClose">Batal</button>
-          <button class="btn-primary" :disabled="isSubmitting" @click="handleSubmit">
+          <button type="button" class="btn-secondary" :disabled="isSubmitting" @click="handleClose">Batal</button>
+          <button type="button" class="btn-primary" :disabled="isSubmitting" @click="handleSubmit">
             {{ isSubmitting ? 'Menyimpan...' : 'Simpan' }}
           </button>
         </div>
@@ -240,11 +284,17 @@ async function handleSubmit() {
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-ink-500);
+  cursor: pointer;
 }
 
 .toggle-btn.active {
   background: var(--color-primary-600);
   color: white;
+}
+
+.toggle-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .dropzone {
@@ -277,6 +327,7 @@ async function handleSubmit() {
 .file-selected {
   font-weight: 600;
   color: var(--color-ink-900) !important;
+  word-break: break-word;
 }
 
 .browse-btn {
@@ -287,6 +338,11 @@ async function handleSubmit() {
   font-size: var(--text-sm);
   font-weight: 600;
   cursor: pointer;
+}
+
+.browse-btn.disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .hint {
@@ -300,6 +356,12 @@ async function handleSubmit() {
   color: var(--color-primary-600);
   font-size: var(--text-sm);
   font-weight: 500;
+  cursor: pointer;
+}
+
+.link-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
 .progress-track {
@@ -307,6 +369,7 @@ async function handleSubmit() {
   background: var(--color-ink-100);
   border-radius: 999px;
   overflow: hidden;
+  margin-top: var(--space-2);
 }
 
 .progress-fill {
@@ -348,6 +411,7 @@ async function handleSubmit() {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 500;
+  cursor: pointer;
 }
 
 .btn-primary {
@@ -358,6 +422,7 @@ async function handleSubmit() {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 600;
+  cursor: pointer;
 }
 
 .btn-primary:disabled,
