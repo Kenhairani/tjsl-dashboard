@@ -19,12 +19,16 @@ const showNew = ref(false)
 const showConfirm = ref(false)
 
 const isSubmitting = ref(false)
+const isRedirecting = ref(false)
 const errorMessage = ref('')
 const successMessage = ref('')
+
+const isBusy = computed(() => isSubmitting.value || isRedirecting.value)
 
 let redirectTimer = null
 
 function handleBack() {
+  if (isBusy.value) return
   clearTimeout(redirectTimer)
   if (isFirstLogin.value) {
     authStore.logout()
@@ -40,15 +44,23 @@ function handleBack() {
 }
 
 async function handleSubmit() {
+  if (isBusy.value) return
+
   errorMessage.value = ''
   successMessage.value = ''
 
-  const currentVal = currentPassword.value.trim()
-  const newVal = newPassword.value.trim()
-  const confirmVal = confirmPassword.value.trim()
+  const currentVal = currentPassword.value
+  const newVal = newPassword.value
+  const confirmVal = confirmPassword.value
 
   if (!currentVal || !newVal || !confirmVal) {
     errorMessage.value = 'Semua kolom wajib diisi.'
+    return
+  }
+
+  if (newVal !== newVal.trim()) {
+    errorMessage.value =
+      'Password baru tidak boleh diawali atau diakhiri spasi.'
     return
   }
 
@@ -87,6 +99,7 @@ async function handleSubmit() {
     newPassword.value = ''
     confirmPassword.value = ''
 
+    isRedirecting.value = true
     successMessage.value =
       'Password berhasil diubah. Mengalihkan ke dashboard...'
 
@@ -167,12 +180,13 @@ onBeforeUnmount(() => {
                     : 'Masukkan password saat ini'
                 "
                 autocomplete="current-password"
-                :disabled="isSubmitting"
+                :disabled="isBusy"
               />
 
               <button
                 type="button"
                 class="eye-button"
+                :disabled="isBusy"
                 @click="showCurrent = !showCurrent"
                 :aria-label="showCurrent ? 'Sembunyikan password' : 'Tampilkan password'"
               >
@@ -200,12 +214,13 @@ onBeforeUnmount(() => {
                 :type="showNew ? 'text' : 'password'"
                 placeholder="Masukkan password baru"
                 autocomplete="new-password"
-                :disabled="isSubmitting"
+                :disabled="isBusy"
               />
 
               <button
                 type="button"
                 class="eye-button"
+                :disabled="isBusy"
                 @click="showNew = !showNew"
                 :aria-label="showNew ? 'Sembunyikan password' : 'Tampilkan password'"
               >
@@ -238,12 +253,13 @@ onBeforeUnmount(() => {
                 :type="showConfirm ? 'text' : 'password'"
                 placeholder="Masukkan kembali password baru"
                 autocomplete="new-password"
-                :disabled="isSubmitting"
+                :disabled="isBusy"
               />
 
               <button
                 type="button"
                 class="eye-button"
+                :disabled="isBusy"
                 @click="showConfirm = !showConfirm"
                 :aria-label="showConfirm ? 'Sembunyikan password' : 'Tampilkan password'"
               >
@@ -261,7 +277,7 @@ onBeforeUnmount(() => {
             </div>
           </div>
 
-          <button type="submit" class="save-button" :disabled="isSubmitting">
+          <button type="submit" class="save-button" :disabled="isBusy">
             <svg
               v-if="isSubmitting"
               class="loading"
@@ -273,14 +289,14 @@ onBeforeUnmount(() => {
               <circle cx="12" cy="12" r="9" stroke-opacity=".25" />
               <path d="M21 12a9 9 0 0 1-9 9" />
             </svg>
-            {{ isSubmitting ? 'Menyimpan...' : 'Simpan Password Baru' }}
+            {{ isSubmitting ? 'Menyimpan...' : isRedirecting ? 'Mengalihkan...' : 'Simpan Password Baru' }}
           </button>
 
           <button
             type="button"
             class="back-button"
             @click="handleBack"
-            :disabled="isSubmitting"
+            :disabled="isBusy"
           >
             {{ isFirstLogin ? '← Kembali ke Login' : '← Kembali ke Dashboard' }}
           </button>
@@ -460,9 +476,14 @@ onBeforeUnmount(() => {
   transition: background .2s ease, color .2s ease;
 }
 
-.eye-button:hover {
+.eye-button:hover:not(:disabled) {
   background: #e9f2fa;
   color: #0B6B4A;
+}
+
+.eye-button:disabled {
+  opacity: .65;
+  cursor: not-allowed;
 }
 
 .eye-button:focus {
@@ -524,6 +545,9 @@ onBeforeUnmount(() => {
   width: 100%;
   height: 45px;
   margin-top: 2px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   border: 0;
   border-radius: 9px;
   background: linear-gradient(135deg, #22A878, #149267);
