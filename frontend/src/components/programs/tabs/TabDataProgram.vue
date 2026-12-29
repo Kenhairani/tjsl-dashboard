@@ -12,7 +12,7 @@ defineProps({
     <div class="info-grid">
       <div class="info-item">
         <span class="info-label">Tahun</span>
-        <span class="info-value">{{ program.tahun }}</span>
+        <span class="info-value">{{ program.tahun || '-' }}</span>
       </div>
       <div class="info-item">
         <span class="info-label">No Surat</span>
@@ -20,11 +20,11 @@ defineProps({
       </div>
       <div class="info-item">
         <span class="info-label">Jenis Program</span>
-        <span class="info-value">{{ program.jenisProgram }}</span>
+        <span class="info-value">{{ program.jenisProgram || '-' }}</span>
       </div>
       <div class="info-item info-item--full">
         <span class="info-label">Judul Program</span>
-        <span class="info-value">{{ program.judulProgram }}</span>
+        <span class="info-value">{{ program.judulProgram || '-' }}</span>
       </div>
       <div class="info-item">
         <span class="info-label">Unit Pelaksana</span>
@@ -91,6 +91,7 @@ defineProps({
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
 }
 
 .info-item--full {
@@ -108,6 +109,7 @@ defineProps({
 .info-value {
   font-size: var(--text-base);
   color: var(--color-ink-900);
+  word-break: break-word;
 }
 
 .edit-link {
