@@ -33,11 +33,22 @@ export const useAuthStore = defineStore('auth', {
 
     async changePassword(currentPassword, newPassword) {
       const response = await authService.changePassword(currentPassword, newPassword);
-      const { token, user } = response.data.data;
-      this.token = token;
-      this.user = user;
-      tokenStorage.save(token, user, !!localStorage.getItem('tjsl_token'));
-      return user;
+      const data = response.data?.data || {};
+      const nextToken = data.token || this.token;
+      const nextUser = data.user
+        ? { ...this.user, ...data.user, mustChangePassword: data.user.mustChangePassword ?? false }
+        : { ...this.user, mustChangePassword: false };
+
+      this.token = nextToken;
+      this.user = nextUser;
+
+      const isPersisted =
+        typeof tokenStorage.isPersistent === 'function'
+          ? tokenStorage.isPersistent()
+          : Boolean(localStorage.getItem('tjsl_token'));
+
+      tokenStorage.save(nextToken, nextUser, isPersisted);
+      return nextUser;
     },
 
     async fetchCurrentUser() {
