@@ -13,7 +13,10 @@ const toast = useToast();
 const isSubmitting = ref(false);
 
 const form = reactive({
-  jabatanTtd: '', namaTtd: '', kotaTtd: '', tanggalTtd: '',
+  jabatanTtd: '',
+  namaTtd: '',
+  kotaTtd: '',
+  tanggalTtd: '',
 });
 
 function toDateInputValue(value) {
@@ -24,7 +27,7 @@ function toDateInputValue(value) {
 watch(
   () => props.program,
   (p) => {
-    const source = p.signature || {};
+    const source = p?.signature || {};
     form.jabatanTtd = source.jabatanTtd || '';
     form.namaTtd = source.namaTtd || '';
     form.kotaTtd = source.kotaTtd || '';
@@ -34,9 +37,18 @@ watch(
 );
 
 async function handleSubmit() {
+  if (!props.isAdmin || isSubmitting.value) return;
+
+  const payload = {
+    jabatanTtd: String(form.jabatanTtd || '').trim(),
+    namaTtd: String(form.namaTtd || '').trim(),
+    kotaTtd: String(form.kotaTtd || '').trim(),
+    tanggalTtd: form.tanggalTtd || null,
+  };
+
   isSubmitting.value = true;
   try {
-    await programDetailService.saveSignature(props.program.id, form);
+    await programDetailService.saveSignature(props.program.id, payload);
     toast.success('Data tanda tangan berhasil disimpan');
     emit('saved');
   } catch (err) {
@@ -127,6 +139,7 @@ async function handleSubmit() {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 600;
+  cursor: pointer;
 }
 
 .btn-primary:hover:not(:disabled) {

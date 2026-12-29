@@ -13,10 +13,20 @@ const toast = useToast();
 const isSubmitting = ref(false);
 
 const form = reactive({
-  nomorProposal: '', tanggalProposal: '', asalProposal: '', tanggalPersetujuan: '',
-  catatanTambahan: '', catatanTindakLanjut: '', nominalBantuan: '',
-  nomorPersetujuan: '', tahunPersetujuan: '',
+  nomorProposal: '',
+  tanggalProposal: '',
+  asalProposal: '',
+  tanggalPersetujuan: '',
+  catatanTambahan: '',
+  catatanTindakLanjut: '',
+  nominalBantuan: '',
+  nomorPersetujuan: '',
+  tahunPersetujuan: '',
 });
+
+function isEmptyValue(value) {
+  return value === '' || value === null || value === undefined;
+}
 
 function toDateInputValue(value) {
   if (!value) return '';
@@ -39,7 +49,7 @@ watch(
 watch(
   () => props.program,
   (p) => {
-    const source = p.proposal || {};
+    const source = p?.proposal || {};
     form.nomorProposal = source.nomorProposal || '';
     form.tanggalProposal = toDateInputValue(source.tanggalProposal);
     form.asalProposal = source.asalProposal || '';
@@ -54,6 +64,8 @@ watch(
 );
 
 async function handleSubmit() {
+  if (!props.isAdmin || isSubmitting.value) return;
+
   if (
     form.tanggalProposal &&
     form.tanggalPersetujuan &&
@@ -63,22 +75,38 @@ async function handleSubmit() {
     return;
   }
 
-  if (form.tahunPersetujuan !== '') {
-    const tahun = Number(form.tahunPersetujuan);
-    if (!Number.isInteger(tahun) || tahun < 2000 || tahun > 2100) {
+  const trimmedTahun = String(form.tahunPersetujuan || '').trim();
+  if (trimmedTahun !== '') {
+    const tahun = Number(trimmedTahun);
+    if (trimmedTahun.length !== 4 || !Number.isInteger(tahun) || tahun < 2000 || tahun > 2100) {
       toast.error('Tahun persetujuan harus berupa 4 digit tahun yang valid (2000–2100)');
       return;
     }
   }
 
-  if (form.nominalBantuan !== '' && Number(form.nominalBantuan) < 0) {
-    toast.error('Nominal bantuan tidak boleh negatif');
-    return;
+  if (!isEmptyValue(form.nominalBantuan)) {
+    const nominal = Number(form.nominalBantuan);
+    if (!Number.isFinite(nominal) || nominal < 0) {
+      toast.error('Nominal bantuan harus berupa angka valid dan tidak boleh negatif');
+      return;
+    }
   }
+
+  const payload = {
+    nomorProposal: String(form.nomorProposal || '').trim(),
+    tanggalProposal: form.tanggalProposal || null,
+    asalProposal: String(form.asalProposal || '').trim(),
+    tanggalPersetujuan: form.tanggalPersetujuan || null,
+    catatanTambahan: String(form.catatanTambahan || '').trim(),
+    catatanTindakLanjut: String(form.catatanTindakLanjut || '').trim(),
+    nominalBantuan: isEmptyValue(form.nominalBantuan) ? null : Number(form.nominalBantuan),
+    nomorPersetujuan: String(form.nomorPersetujuan || '').trim(),
+    tahunPersetujuan: trimmedTahun === '' ? null : Number(trimmedTahun),
+  };
 
   isSubmitting.value = true;
   try {
-    await programDetailService.saveProposal(props.program.id, form);
+    await programDetailService.saveProposal(props.program.id, payload);
     toast.success('Data proposal & persetujuan berhasil disimpan');
     emit('saved');
   } catch (err) {
@@ -135,6 +163,7 @@ async function handleSubmit() {
           v-model="form.nominalBantuan"
           type="number"
           min="0"
+          step="any"
           placeholder="mis. 25000000"
           :disabled="!isAdmin || isSubmitting"
           @wheel.prevent
@@ -227,6 +256,7 @@ async function handleSubmit() {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 600;
+  cursor: pointer;
 }
 
 .btn-primary:hover:not(:disabled) {
