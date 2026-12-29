@@ -28,6 +28,10 @@ const form = reactive({
 
 const errors = reactive({});
 
+function isEmptyValue(val) {
+  return val === '' || val === null || val === undefined;
+}
+
 function handleYearInput(event) {
   form.tahun = event.target.value.replace(/\D/g, '').slice(0, 4);
 }
@@ -56,46 +60,82 @@ const currentStep = ref(0);
 function validateStep1() {
   let ok = true;
   const tahunNum = Number(form.tahun);
-  if (!form.tahun || !Number.isInteger(tahunNum) || tahunNum < 2000 || tahunNum > 2100) {
-    errors.tahun = 'Tahun harus diisi dengan 4 digit angka yang valid (2000–2100)'; ok = false;
-  } else delete errors.tahun;
+  if (!form.tahun || form.tahun.length !== 4 || !Number.isInteger(tahunNum) || tahunNum < 2000 || tahunNum > 2100) {
+    errors.tahun = 'Tahun harus diisi dengan 4 digit angka yang valid (2000–2100)';
+    ok = false;
+  } else {
+    delete errors.tahun;
+  }
 
-  if (!form.jenisProgram?.trim()) {
-    errors.jenisProgram = 'Jenis program wajib diisi'; ok = false;
-  } else delete errors.jenisProgram;
+  if (!String(form.jenisProgram || '').trim()) {
+    errors.jenisProgram = 'Jenis program wajib diisi';
+    ok = false;
+  } else {
+    delete errors.jenisProgram;
+  }
 
-  if (!form.judulProgram?.trim()) {
-    errors.judulProgram = 'Judul program wajib diisi'; ok = false;
-  } else if (form.judulProgram.length > 500) {
-    errors.judulProgram = 'Judul program maksimal 500 karakter'; ok = false;
-  } else delete errors.judulProgram;
+  const trimmedJudul = String(form.judulProgram || '').trim();
+  if (!trimmedJudul) {
+    errors.judulProgram = 'Judul program wajib diisi';
+    ok = false;
+  } else if (trimmedJudul.length > 500) {
+    errors.judulProgram = 'Judul program maksimal 500 karakter';
+    ok = false;
+  } else {
+    delete errors.judulProgram;
+  }
 
   return ok;
 }
 
 function validateStep2() {
   let ok = true;
-  if (form.jumlahOutput !== '' && Number(form.jumlahOutput) < 0) {
-    errors.jumlahOutput = 'Tidak boleh negatif'; ok = false;
-  } else delete errors.jumlahOutput;
+  if (!isEmptyValue(form.jumlahOutput)) {
+    const val = Number(form.jumlahOutput);
+    if (!Number.isFinite(val) || val < 0) {
+      errors.jumlahOutput = 'Harus berupa angka valid dan tidak boleh negatif';
+      ok = false;
+    } else {
+      delete errors.jumlahOutput;
+    }
+  } else {
+    delete errors.jumlahOutput;
+  }
 
   return ok;
 }
 
 function validateStep3() {
   let ok = true;
-  if (form.pmLakiLaki !== '' && Number(form.pmLakiLaki) < 0) {
-    errors.pmLakiLaki = 'Tidak boleh negatif'; ok = false;
-  } else delete errors.pmLakiLaki;
+  if (!isEmptyValue(form.pmLakiLaki)) {
+    const val = Number(form.pmLakiLaki);
+    if (!Number.isInteger(val) || val < 0) {
+      errors.pmLakiLaki = 'Harus berupa bilangan bulat dan tidak boleh negatif';
+      ok = false;
+    } else {
+      delete errors.pmLakiLaki;
+    }
+  } else {
+    delete errors.pmLakiLaki;
+  }
 
-  if (form.pmPerempuan !== '' && Number(form.pmPerempuan) < 0) {
-    errors.pmPerempuan = 'Tidak boleh negatif'; ok = false;
-  } else delete errors.pmPerempuan;
+  if (!isEmptyValue(form.pmPerempuan)) {
+    const val = Number(form.pmPerempuan);
+    if (!Number.isInteger(val) || val < 0) {
+      errors.pmPerempuan = 'Harus berupa bilangan bulat dan tidak boleh negatif';
+      ok = false;
+    } else {
+      delete errors.pmPerempuan;
+    }
+  } else {
+    delete errors.pmPerempuan;
+  }
 
   return ok;
 }
 
 function goNext() {
+  if (props.isSubmitting) return;
   if (currentStep.value === 0 && !validateStep1()) return;
   if (currentStep.value === 1 && !validateStep2()) return;
   if (currentStep.value === 2 && !validateStep3()) return;
@@ -103,31 +143,40 @@ function goNext() {
 }
 
 function goBack() {
+  if (props.isSubmitting) return;
   if (currentStep.value > 0) currentStep.value -= 1;
 }
 
 function goToStep(idx) {
+  if (props.isSubmitting) return;
   if (idx < currentStep.value) currentStep.value = idx;
 }
 
 const summaryRows = computed(() => [
   { label: 'Tahun', value: form.tahun },
-  { label: 'No Surat', value: form.noSurat || '-' },
-  { label: 'Jenis Program', value: form.jenisProgram },
-  { label: 'Judul Program', value: form.judulProgram },
-  { label: 'Unit Pelaksana', value: form.unitPelaksana || '-' },
-  { label: 'Lembaga Pemohon', value: form.lembagaPemohon || '-' },
-  { label: 'Pilar Pembangunan', value: form.pilarPembangunan || '-' },
-  { label: 'Kegiatan Utama', value: form.kegiatanUtama || '-' },
-  { label: 'Sub Kegiatan Utama', value: form.subKegiatanUtama || '-' },
-  { label: 'Satuan Ukur', value: form.satuanUkur || '-' },
-  { label: 'Jumlah Output', value: form.jumlahOutput || '-' },
-  { label: 'Bulan Realisasi', value: form.bulanRealisasi || '-' },
-  { label: 'PM Laki-laki', value: form.pmLakiLaki || '0' },
-  { label: 'PM Perempuan', value: form.pmPerempuan || '0' },
+  { label: 'No Surat', value: String(form.noSurat || '').trim() || '-' },
+  { label: 'Jenis Program', value: String(form.jenisProgram || '').trim() },
+  { label: 'Judul Program', value: String(form.judulProgram || '').trim() },
+  { label: 'Unit Pelaksana', value: String(form.unitPelaksana || '').trim() || '-' },
+  { label: 'Lembaga Pemohon', value: String(form.lembagaPemohon || '').trim() || '-' },
+  { label: 'Pilar Pembangunan', value: String(form.pilarPembangunan || '').trim() || '-' },
+  { label: 'Kegiatan Utama', value: String(form.kegiatanUtama || '').trim() || '-' },
+  { label: 'Sub Kegiatan Utama', value: String(form.subKegiatanUtama || '').trim() || '-' },
+  { label: 'Satuan Ukur', value: String(form.satuanUkur || '').trim() || '-' },
+  { label: 'Jumlah Output', value: isEmptyValue(form.jumlahOutput) ? '-' : String(form.jumlahOutput) },
+  { label: 'Bulan Realisasi', value: String(form.bulanRealisasi || '').trim() || '-' },
+  { label: 'PM Laki-laki', value: isEmptyValue(form.pmLakiLaki) ? '0' : String(form.pmLakiLaki) },
+  { label: 'PM Perempuan', value: isEmptyValue(form.pmPerempuan) ? '0' : String(form.pmPerempuan) },
 ]);
 
 function handleSubmit() {
+  if (props.isSubmitting) return;
+
+  if (currentStep.value < steps.length - 1) {
+    goNext();
+    return;
+  }
+
   if (!validateStep1()) {
     currentStep.value = 0;
     return;
@@ -142,8 +191,24 @@ function handleSubmit() {
   }
 
   const payload = { ...form };
+  const textKeys = [
+    'noSurat',
+    'jenisProgram',
+    'judulProgram',
+    'unitPelaksana',
+    'pilarPembangunan',
+    'kegiatanUtama',
+    'subKegiatanUtama',
+    'satuanUkur',
+    'lembagaPemohon',
+    'bulanRealisasi',
+  ];
+  textKeys.forEach((key) => {
+    payload[key] = typeof payload[key] === 'string' ? payload[key].trim() : payload[key];
+  });
+
   ['jumlahOutput', 'pmLakiLaki', 'pmPerempuan'].forEach((key) => {
-    payload[key] = payload[key] === '' ? null : Number(payload[key]);
+    payload[key] = isEmptyValue(payload[key]) ? null : Number(payload[key]);
   });
   payload.tahun = Number(payload.tahun);
 
@@ -160,7 +225,7 @@ function handleSubmit() {
         type="button"
         class="wizard-step"
         :class="{ active: idx === currentStep, done: idx < currentStep }"
-        :disabled="idx > currentStep"
+        :disabled="isSubmitting || idx > currentStep"
         @click="goToStep(idx)"
       >
         <span class="step-circle">
@@ -236,6 +301,7 @@ function handleSubmit() {
               v-model="form.jumlahOutput"
               type="number"
               min="0"
+              step="any"
               :disabled="isSubmitting"
               @wheel.prevent
             />
@@ -256,6 +322,7 @@ function handleSubmit() {
               v-model="form.pmLakiLaki"
               type="number"
               min="0"
+              step="1"
               :disabled="isSubmitting"
               @wheel.prevent
             />
@@ -267,6 +334,7 @@ function handleSubmit() {
               v-model="form.pmPerempuan"
               type="number"
               min="0"
+              step="1"
               :disabled="isSubmitting"
               @wheel.prevent
             />
@@ -307,6 +375,7 @@ function handleSubmit() {
           v-if="currentStep < steps.length - 1"
           type="button"
           class="btn-primary btn-next"
+          :disabled="isSubmitting"
           @click="goNext"
         >
           Lanjut →

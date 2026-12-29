@@ -11,6 +11,7 @@ const toast = useToast();
 const isSubmitting = ref(false);
 
 async function handleSubmit(payload) {
+  if (isSubmitting.value) return;
   isSubmitting.value = true;
   try {
     const response = await programService.createProgram(payload);

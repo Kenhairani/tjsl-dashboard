@@ -540,6 +540,7 @@ const isSubmitting = ref(false)
 const errorMessage = ref('')
 
 async function handleSubmit() {
+  if (isSubmitting.value) return
   errorMessage.value = ''
 
   if (!email.value.trim()) {
