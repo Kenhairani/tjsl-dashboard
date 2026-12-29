@@ -745,6 +745,7 @@ onMounted(loadPrograms);
   border-radius: var(--radius-sm);
   background: var(--color-surface);
   color: var(--color-ink-500);
+  box-sizing: border-box;
 }
 
 .search-box:focus-within {
@@ -1269,6 +1270,24 @@ onMounted(loadPrograms);
   .toolbar {
     flex-direction: column;
     align-items: stretch;
+  }
+
+  .search-box {
+    flex: none;
+    width: 100%;
+    min-height: 40px;
+  }
+
+  .filter-group {
+    width: 100%;
+  }
+
+  .filter-select {
+    flex: 1 1 140px;
+  }
+
+  .program-count {
+    margin-left: auto;
   }
 
   .card-header,
