@@ -40,14 +40,22 @@ const setUserActive = asyncHandler(async (req, res) => {
   const id = Number(req.params.id);
   if (!Number.isInteger(id) || id < 1) return sendError(res, 400, 'ID pengguna tidak valid');
   if (id === req.user.id) return sendError(res, 400, 'Tidak bisa mengubah status akun sendiri');
+  if (typeof req.body.isActive !== 'boolean') return sendError(res, 400, 'Status aktif harus berupa boolean');
+
   const existing = await prisma.user.findUnique({ where: { id } });
   if (!existing) return sendError(res, 404, 'Pengguna tidak ditemukan');
-  const isActive = req.body.isActive === true;
+
+  const { isActive } = req.body;
   if (!isActive && existing.role === 'ADMIN') {
     const activeAdmins = await prisma.user.count({ where: { role: 'ADMIN', isActive: true } });
     if (activeAdmins <= 1) return sendError(res, 400, 'Minimal harus ada satu akun Admin yang tetap aktif');
   }
-  const user = await prisma.user.update({ where: { id }, data: { isActive }, select: { id: true, name: true, email: true, role: true, isActive: true } });
+
+  const user = await prisma.user.update({
+    where: { id },
+    data: { isActive },
+    select: { id: true, name: true, email: true, role: true, isActive: true },
+  });
   await writeAudit(req.user.id, 'UPDATE', id, `${isActive ? 'Mengaktifkan' : 'Menonaktifkan'} akun ${user.email}`);
   return success(res, 200, `Akun berhasil ${isActive ? 'diaktifkan' : 'dinonaktifkan'}`, user);
 });
@@ -60,7 +68,16 @@ const resetUserPassword = asyncHandler(async (req, res) => {
   if (!existing) return sendError(res, 404, 'Pengguna tidak ditemukan');
   const temporaryPassword = generateRandomPassword();
   const passwordHash = await bcrypt.hash(temporaryPassword, 10);
-  await prisma.user.update({ where: { id }, data: { passwordHash, mustChangePassword: true, failedLoginAttempts: 0, lockedUntil: null, passwordChangedAt: new Date(Math.floor(Date.now() / 1000) * 1000) } });
+  await prisma.user.update({
+    where: { id },
+    data: {
+      passwordHash,
+      mustChangePassword: true,
+      failedLoginAttempts: 0,
+      lockedUntil: null,
+      passwordChangedAt: new Date(Math.floor(Date.now() / 1000) * 1000),
+    },
+  });
   await writeAudit(req.user.id, 'UPDATE', id, `Reset password akun ${existing.email}`);
   return success(res, 200, 'Password sementara berhasil dibuat', { temporaryPassword });
 });
