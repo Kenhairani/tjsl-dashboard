@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
 
@@ -12,13 +12,36 @@ const isCollapsed = ref(
 )
 
 const isMobileMenuOpen = ref(false)
+const showHeaderUserMenu = ref(false)
+const showSidebarUserMenu = ref(false)
+
+const headerUserMenuRef = ref(null)
+const sidebarUserMenuRef = ref(null)
 
 const showFullSidebar = computed(() => {
   return !isCollapsed.value || isMobileMenuOpen.value
 })
 
+function closeAllUserMenus() {
+  showHeaderUserMenu.value = false
+  showSidebarUserMenu.value = false
+}
+
+function toggleHeaderUserMenu() {
+  const next = !showHeaderUserMenu.value
+  closeAllUserMenus()
+  showHeaderUserMenu.value = next
+}
+
+function toggleSidebarUserMenu() {
+  const next = !showSidebarUserMenu.value
+  closeAllUserMenus()
+  showSidebarUserMenu.value = next
+}
+
 function toggleSidebar() {
   isCollapsed.value = !isCollapsed.value
+  showSidebarUserMenu.value = false
 
   localStorage.setItem(
     'tjsl_sidebar_collapsed',
@@ -27,22 +50,56 @@ function toggleSidebar() {
 }
 
 function openMobileMenu() {
+  closeAllUserMenus()
   isMobileMenuOpen.value = true
 }
 
 function closeMobileMenu() {
   isMobileMenuOpen.value = false
+  showSidebarUserMenu.value = false
 }
+
+function handleDocumentClick(event) {
+  if (
+    showHeaderUserMenu.value &&
+    headerUserMenuRef.value &&
+    !headerUserMenuRef.value.contains(event.target)
+  ) {
+    showHeaderUserMenu.value = false
+  }
+
+  if (
+    showSidebarUserMenu.value &&
+    sidebarUserMenuRef.value &&
+    !sidebarUserMenuRef.value.contains(event.target)
+  ) {
+    showSidebarUserMenu.value = false
+  }
+}
+
+function handleKeydown(event) {
+  if (event.key === 'Escape') {
+    closeAllUserMenus()
+  }
+}
+
+onMounted(() => {
+  document.addEventListener('click', handleDocumentClick)
+  document.addEventListener('keydown', handleKeydown)
+})
+
+onBeforeUnmount(() => {
+  document.removeEventListener('click', handleDocumentClick)
+  document.removeEventListener('keydown', handleKeydown)
+})
 
 watch(
   () => route.fullPath,
   () => {
     isMobileMenuOpen.value = false
-    showUserMenu.value = false
+    closeAllUserMenus()
   }
 )
-
-const showUserMenu = ref(false)
 
 const menuItems = computed(() => {
   return [
@@ -146,7 +203,7 @@ function getInitials(name) {
 }
 
 function handleLogout() {
-  showUserMenu.value = false
+  closeAllUserMenus()
   isMobileMenuOpen.value = false
 
   authStore.logout()
@@ -155,7 +212,7 @@ function handleLogout() {
 }
 
 function handleChangePassword() {
-  showUserMenu.value = false
+  closeAllUserMenus()
   isMobileMenuOpen.value = false
 
   router.push({
@@ -390,8 +447,66 @@ function handleChangePassword() {
 
       <div
         v-if="authStore.user && showFullSidebar"
+        ref="sidebarUserMenuRef"
         class="sidebar-user"
       >
+        <div
+          v-if="showSidebarUserMenu"
+          class="sidebar-user-dropdown"
+        >
+          <button
+            type="button"
+            class="dropdown-item"
+            @click="handleChangePassword"
+          >
+            <span class="dropdown-icon dropdown-icon-green">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <rect x="4" y="10" width="16" height="11" rx="2" />
+                <path d="M8 10V7a4 4 0 0 1 8 0v3" />
+                <circle cx="12" cy="15" r="1" />
+              </svg>
+            </span>
+
+            <span class="dropdown-copy">
+              <strong class="green">Ubah Password</strong>
+              <small>Perbarui password akun</small>
+            </span>
+          </button>
+
+          <button
+            type="button"
+            class="dropdown-item dropdown-danger"
+            @click="handleLogout"
+          >
+            <span class="dropdown-icon">
+              <svg
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="1.8"
+                stroke-linecap="round"
+                stroke-linejoin="round"
+              >
+                <path d="M10 17l5-5-5-5" />
+                <path d="M15 12H3" />
+                <path d="M13 4h6a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-6" />
+              </svg>
+            </span>
+
+            <span class="dropdown-copy">
+              <strong>Keluar</strong>
+              <small>Keluar dari akun Anda</small>
+            </span>
+          </button>
+        </div>
+
         <div class="sidebar-user-avatar">
           {{ getInitials(userName) }}
         </div>
@@ -404,7 +519,9 @@ function handleChangePassword() {
         <button
           type="button"
           class="sidebar-more"
-          @click="showUserMenu = !showUserMenu"
+          aria-label="Menu akun"
+          :aria-expanded="showSidebarUserMenu"
+          @click="toggleSidebarUserMenu"
         >
           •••
         </button>
@@ -462,11 +579,15 @@ function handleChangePassword() {
           v-if="authStore.user"
           class="header-user"
         >
-          <div class="user-menu">
+          <div
+            ref="headerUserMenuRef"
+            class="user-menu"
+          >
             <button
               type="button"
               class="user-trigger"
-              @click="showUserMenu = !showUserMenu"
+              :aria-expanded="showHeaderUserMenu"
+              @click="toggleHeaderUserMenu"
             >
               <span class="user-avatar">
                 {{ getInitials(userName) }}
@@ -491,7 +612,7 @@ function handleChangePassword() {
             </button>
 
             <div
-              v-if="showUserMenu"
+              v-if="showHeaderUserMenu"
               class="user-dropdown"
             >
               <div class="dropdown-profile">
@@ -757,6 +878,7 @@ function handleChangePassword() {
 }
 
 .sidebar-user {
+  position: relative;
   margin: 0 12px 10px;
   padding: 10px;
   display: flex;
@@ -766,6 +888,20 @@ function handleChangePassword() {
   border: 1px solid rgba(255, 255, 255, 0.06);
   border-radius: 11px;
   background: rgba(44, 182, 125, 0.08);
+}
+
+.sidebar-user-dropdown {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: calc(100% + 8px);
+  padding: 8px;
+  box-sizing: border-box;
+  z-index: 20000;
+  background: #ffffff;
+  border: 1px solid #dfe7ef;
+  border-radius: 14px;
+  box-shadow: 0 16px 38px rgba(23, 91, 70, 0.16);
 }
 
 .sidebar-user-avatar {
@@ -808,13 +944,20 @@ function handleChangePassword() {
 }
 
 .sidebar-more {
-  padding: 3px;
+  padding: 4px 6px;
   border: 0;
+  border-radius: 7px;
   background: transparent;
   color: #3F725F;
   font-size: 12px;
   letter-spacing: 1px;
   cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.sidebar-more:hover {
+  background: rgba(22, 91, 70, 0.1);
+  color: #165B46;
 }
 
 .sidebar-footer {
