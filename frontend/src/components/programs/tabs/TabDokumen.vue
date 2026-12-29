@@ -6,27 +6,34 @@ const props = defineProps({
   isAdmin: { type: Boolean, default: false },
 });
 
+const documents = computed(() =>
+  Array.isArray(props.program?.documents)
+    ? props.program.documents.filter(Boolean)
+    : [],
+);
+
 const grouped = computed(() => {
-  const docs = props.program.documents || [];
   const groups = {};
-  docs.forEach((doc) => {
-    const kategori = doc.documentType.kategori;
-    if (!groups[kategori]) groups[kategori] = [];
+  documents.value.forEach((doc) => {
+    const kategori = String(doc.documentType?.kategori || 'LAINNYA');
+    if (!Object.prototype.hasOwnProperty.call(groups, kategori)) {
+      groups[kategori] = [];
+    }
     groups[kategori].push(doc);
   });
   return groups;
 });
 
 const totalTersedia = computed(
-  () => (props.program.documents || []).filter((d) => d.status === 'TERSEDIA').length,
+  () => documents.value.filter((d) => d.status === 'TERSEDIA').length,
 );
-const totalDokumen = computed(() => (props.program.documents || []).length);
+const totalDokumen = computed(() => documents.value.length);
 </script>
 
 <template>
   <div class="tab-content">
     <div class="summary-bar">
-      <span>{{ totalTersedia }} / {{ totalDokumen }} dokumen tersedia</span>
+      <span class="summary-text">{{ totalTersedia }} / {{ totalDokumen }} dokumen tersedia</span>
       <div class="progress-track">
         <div
           class="progress-fill"
@@ -40,10 +47,10 @@ const totalDokumen = computed(() => (props.program.documents || []).length);
     </div>
 
     <div v-for="(docs, kategori) in grouped" :key="kategori" class="category-block">
-      <h4>{{ kategori.replaceAll('_', ' ') }}</h4>
+      <h4>{{ String(kategori).replaceAll('_', ' ') }}</h4>
       <ul class="doc-list">
-        <li v-for="doc in docs" :key="doc.id" class="doc-item">
-          <span class="doc-name">{{ doc.documentType.namaDokumen }}</span>
+        <li v-for="(doc, index) in docs" :key="doc.id ?? `${kategori}-${index}`" class="doc-item">
+          <span class="doc-name">{{ doc.documentType?.namaDokumen || '-' }}</span>
           <span class="doc-status" :class="doc.status === 'TERSEDIA' ? 'status--ok' : 'status--missing'">
             {{ doc.status === 'TERSEDIA' ? 'Tersedia' : 'Belum Ada' }}
           </span>
@@ -74,6 +81,10 @@ const totalDokumen = computed(() => (props.program.documents || []).length);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-ink-700);
+}
+
+.summary-text {
+  white-space: nowrap;
 }
 
 .progress-track {
@@ -109,9 +120,21 @@ const totalDokumen = computed(() => (props.program.documents || []).length);
 .doc-item {
   display: flex;
   justify-content: space-between;
+  align-items: flex-start;
+  gap: var(--space-3);
   padding: var(--space-2) 0;
   border-bottom: 1px solid var(--color-border);
   font-size: var(--text-sm);
+}
+
+.doc-name {
+  min-width: 0;
+  word-break: break-word;
+}
+
+.doc-status {
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .status--ok {
@@ -133,5 +156,17 @@ const totalDokumen = computed(() => (props.program.documents || []).length);
   font-size: var(--text-sm);
   font-weight: 600;
   color: var(--color-primary-600);
+}
+
+@media (max-width: 480px) {
+  .summary-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--space-2);
+  }
+
+  .summary-text {
+    white-space: normal;
+  }
 }
 </style>

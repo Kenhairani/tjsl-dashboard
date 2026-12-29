@@ -23,29 +23,38 @@ const form = reactive({
 });
 
 function handleNikInput(event) {
-  form.nik = event.target.value.replace(/\D/g, '').slice(0, 16);
+  const cleaned = event.target.value.replace(/\D/g, '').slice(0, 16);
+  form.nik = cleaned;
+  event.target.value = cleaned;
 }
 
 function handlePhoneInput(event) {
-  form.telepon = event.target.value.replace(/[^0-9+\-\s]/g, '').slice(0, 20);
+  const cleaned = event.target.value.replace(/[^0-9+\-\s]/g, '').slice(0, 20);
+  form.telepon = cleaned;
+  event.target.value = cleaned;
 }
 
 function handleNpwpInput(event) {
-  form.npwp = event.target.value.replace(/[^0-9.\-]/g, '').slice(0, 20);
+  const cleaned = event.target.value.replace(/\D/g, '').slice(0, 16);
+  form.npwp = cleaned;
+  event.target.value = cleaned;
 }
 
 watch(
   () => props.program,
   (p) => {
-    const source = p.applicant || {};
+    const source = p?.applicant || {};
     Object.keys(form).forEach((key) => {
-      form[key] = source[key] != null ? String(source[key]) : '';
+      const value = source[key] != null ? String(source[key]) : '';
+      form[key] = key === 'npwp' ? value.replace(/\D/g, '').slice(0, 16) : value;
     });
   },
   { immediate: true },
 );
 
 async function handleSubmit() {
+  if (!props.isAdmin || isSubmitting.value) return;
+
   const payload = Object.fromEntries(
     Object.entries(form).map(([k, v]) => [k, String(v).trim()]),
   );
@@ -63,12 +72,10 @@ async function handleSubmit() {
     }
   }
 
-  if (payload.npwp) {
-    const digits = payload.npwp.replace(/\D/g, '');
-    if (digits.length !== 15 && digits.length !== 16) {
-      toast.error('NPWP harus terdiri dari 15 atau 16 digit angka');
-      return;
-    }
+  payload.npwp = payload.npwp.replace(/\D/g, '');
+  if (payload.npwp && !/^\d{15,16}$/.test(payload.npwp)) {
+    toast.error('NPWP harus terdiri dari 15 atau 16 digit angka tanpa titik/strip');
+    return;
   }
 
   isSubmitting.value = true;
@@ -101,8 +108,7 @@ async function handleSubmit() {
           :value="form.npwp"
           type="text"
           inputmode="numeric"
-          maxlength="20"
-          placeholder="mis. 00.119.710.2-301.000"
+          placeholder="15 atau 16 digit angka"
           :disabled="!isAdmin || isSubmitting"
           @input="handleNpwpInput"
         />
@@ -208,6 +214,7 @@ async function handleSubmit() {
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
   font-weight: 600;
+  cursor: pointer;
 }
 
 .btn-primary:hover:not(:disabled) {
