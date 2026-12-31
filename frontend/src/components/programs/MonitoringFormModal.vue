@@ -8,6 +8,7 @@ const props = defineProps({
   programId: { type: [String, Number], required: true },
   editingItem: { type: Object, default: null },
   defaultPeriode: { type: String, default: 'TAHUN_1_TW_1' },
+  usedPeriodes: { type: Array, default: () => [] },
 });
 
 const emit = defineEmits(['close', 'saved']);
@@ -55,9 +56,29 @@ const PERIODE_GROUPS = Array.from({ length: 5 }, (_, yearIdx) => {
   };
 });
 
-const VALID_PERIODES = new Set(
-  PERIODE_GROUPS.flatMap((group) => group.options.map((opt) => opt.value)),
+const ALL_PERIODE_VALUES = PERIODE_GROUPS.flatMap((group) =>
+  group.options.map((opt) => opt.value),
 );
+
+const VALID_PERIODES = new Set(ALL_PERIODE_VALUES);
+
+const occupiedPeriodes = computed(() => {
+  const currentEditingPeriode = String(props.editingItem?.periode || '').trim().toUpperCase();
+  const occupied = new Set();
+
+  for (const periode of props.usedPeriodes || []) {
+    const cleaned = String(periode || '').trim().toUpperCase();
+    if (cleaned && cleaned !== currentEditingPeriode) {
+      occupied.add(cleaned);
+    }
+  }
+
+  return occupied;
+});
+
+function isPeriodeOccupied(periodeValue) {
+  return occupiedPeriodes.value.has(String(periodeValue || '').trim().toUpperCase());
+}
 
 const isSubmitting = ref(false);
 const openingFileField = ref('');
@@ -126,13 +147,17 @@ function clearFileInputElement(inputRef) {
   }
 }
 
-function resolveDefaultPeriode(value) {
-  const cleaned = String(value || '').trim();
-  return VALID_PERIODES.has(cleaned) ? cleaned : 'TAHUN_1_TW_1';
+function resolveDefaultPeriode(value, allowOccupied = false) {
+  const cleaned = String(value || '').trim().toUpperCase();
+  if (VALID_PERIODES.has(cleaned) && (allowOccupied || !isPeriodeOccupied(cleaned))) {
+    return cleaned;
+  }
+  const firstAvailable = ALL_PERIODE_VALUES.find((opt) => !isPeriodeOccupied(opt));
+  return firstAvailable || (VALID_PERIODES.has(cleaned) ? cleaned : 'TAHUN_1_TW_1');
 }
 
 function resetForm() {
-  form.periode = resolveDefaultPeriode(props.defaultPeriode);
+  form.periode = resolveDefaultPeriode(props.defaultPeriode, false);
   form.tanggalMonitoring = '';
   form.statusKeberlanjutan = '';
   form.output = '';
@@ -259,7 +284,7 @@ watch(
     resetForm();
     if (!item) return;
 
-    form.periode = resolveDefaultPeriode(item.periode);
+    form.periode = resolveDefaultPeriode(item.periode, true);
     form.tanggalMonitoring = item.tanggalMonitoring
       ? String(item.tanggalMonitoring).slice(0, 10)
       : '';
@@ -289,9 +314,18 @@ watch(
 async function handleSubmit() {
   if (isSubmitting.value) return;
 
-  const selectedPeriode = String(form.periode || '').trim();
+  const selectedPeriode = String(form.periode || '').trim().toUpperCase();
   if (!selectedPeriode) {
     toast.error('Periode monitoring wajib dipilih');
+    return;
+  }
+
+  if (isPeriodeOccupied(selectedPeriode)) {
+    toast.error(
+      props.editingItem
+        ? 'Periode tersebut sudah memiliki data monitoring. Pilih periode lain yang masih kosong.'
+        : 'Data monitoring untuk periode ini sudah ada. Silakan edit data pada periode tersebut.',
+    );
     return;
   }
 
@@ -484,11 +518,16 @@ function handleClose() {
                       v-for="opt in group.options"
                       :key="opt.value"
                       :value="opt.value"
+                      :disabled="isPeriodeOccupied(opt.value)"
                     >
-                      {{ opt.label }}
+                      {{ opt.label }}{{ isPeriodeOccupied(opt.value) ? ' — Sudah diisi' : '' }}
                     </option>
                   </optgroup>
                 </select>
+
+                <span v-if="occupiedPeriodes.size > 0" class="field-hint">
+                  Periode yang sudah diisi tidak dapat dipilih kembali untuk mencegah data ganda.
+                </span>
               </label>
 
               <label class="field">
