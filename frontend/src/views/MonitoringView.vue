@@ -31,7 +31,9 @@ const deleteTarget = ref(null);
 
 const monitoringsByProgram = ref({});
 const loadingMonitoring = ref({});
+const expandedPrograms = ref({});
 const activeTrackerYearByProgram = ref({});
+const activeSlotByProgram = ref({});
 const openingFileKey = ref('');
 
 const SUSTAINABILITY_GROUPS = Array.from({ length: 5 }, (_, yearIdx) => {
@@ -46,6 +48,7 @@ const SUSTAINABILITY_GROUPS = Array.from({ length: 5 }, (_, yearIdx) => {
       const endMonth = startMonth + 2;
       return {
         key: `TAHUN_${tahun}_TW_${tw}`,
+        yearKey: `TAHUN_${tahun}`,
         shortLabel: `TW ${tw}`,
         subLabel: `Bulan ${startMonth}–${endMonth}`,
       };
@@ -56,6 +59,10 @@ const SUSTAINABILITY_GROUPS = Array.from({ length: 5 }, (_, yearIdx) => {
 const SUSTAINABILITY_SLOTS = SUSTAINABILITY_GROUPS.flatMap((group) => group.slots);
 const TOTAL_SLOTS = SUSTAINABILITY_SLOTS.length; // 20 Triwulan (5 Tahun)
 
+const PERIODE_ORDER = Object.fromEntries(
+  SUSTAINABILITY_SLOTS.map((slot, idx) => [slot.key, idx]),
+);
+
 const periodeLabel = Object.fromEntries(
   SUSTAINABILITY_GROUPS.flatMap((group) =>
     group.slots.map((slot) => [
@@ -65,8 +72,21 @@ const periodeLabel = Object.fromEntries(
   ),
 );
 
+function getYearKeyFromPeriode(periodeKey) {
+  const match = String(periodeKey || '').match(/^(TAHUN_\d+)_TW_\d+$/);
+  return match ? match[1] : 'TAHUN_1';
+}
+
 function getMonitorings(program) {
   return monitoringsByProgram.value[program.id] || [];
+}
+
+function getSortedMonitorings(program) {
+  return [...getMonitorings(program)].sort((a, b) => {
+    const orderA = PERIODE_ORDER[a.periode] ?? 999;
+    const orderB = PERIODE_ORDER[b.periode] ?? 999;
+    return orderA - orderB;
+  });
 }
 
 const selectedProgramUsedPeriodes = computed(() => {
@@ -84,8 +104,100 @@ function getGroupFilledCount(program, group) {
   return group.slots.filter((slot) => Boolean(getSlotRecord(program, slot.key))).length;
 }
 
+function isProgramExpanded(program) {
+  return Boolean(expandedPrograms.value[program.id]);
+}
+
+function toggleProgramExpanded(program) {
+  expandedPrograms.value = {
+    ...expandedPrograms.value,
+    [program.id]: !expandedPrograms.value[program.id],
+  };
+}
+
 function getActiveTrackerYear(program) {
   return activeTrackerYearByProgram.value[program.id] || 'TAHUN_1';
+}
+
+function getActiveTrackerGroup(program) {
+  const activeKey = getActiveTrackerYear(program);
+  if (activeKey === 'ALL') return null;
+  return SUSTAINABILITY_GROUPS.find((group) => group.yearKey === activeKey) || SUSTAINABILITY_GROUPS[0];
+}
+
+function getActiveSlotKey(program) {
+  return activeSlotByProgram.value[program.id] || null;
+}
+
+function getActiveMonitoring(program) {
+  const slotKey = getActiveSlotKey(program);
+  if (!slotKey) return null;
+  return getSlotRecord(program, slotKey);
+}
+
+function getActiveFilledIndex(program) {
+  const activeItem = getActiveMonitoring(program);
+  if (!activeItem) return -1;
+  return getSortedMonitorings(program).findIndex((item) => item.id === activeItem.id);
+}
+
+function syncProgramSelection(program, preferredPeriode = null) {
+  if (!program) return;
+
+  const sorted = getSortedMonitorings(program);
+  const currentYear = activeTrackerYearByProgram.value[program.id] || 'TAHUN_1';
+  const currentSlot = activeSlotByProgram.value[program.id] || null;
+
+  if (preferredPeriode && getSlotRecord(program, preferredPeriode)) {
+    activeSlotByProgram.value = {
+      ...activeSlotByProgram.value,
+      [program.id]: preferredPeriode,
+    };
+    if (currentYear !== 'ALL') {
+      activeTrackerYearByProgram.value = {
+        ...activeTrackerYearByProgram.value,
+        [program.id]: getYearKeyFromPeriode(preferredPeriode),
+      };
+    }
+    return;
+  }
+
+  if (sorted.length === 0) {
+    activeSlotByProgram.value = {
+      ...activeSlotByProgram.value,
+      [program.id]: null,
+    };
+    return;
+  }
+
+  if (currentSlot && getSlotRecord(program, currentSlot)) {
+    if (currentYear === 'ALL' || getYearKeyFromPeriode(currentSlot) === currentYear) {
+      return;
+    }
+  }
+
+  if (currentYear !== 'ALL') {
+    const firstInYear = sorted.find((item) => getYearKeyFromPeriode(item.periode) === currentYear);
+    if (firstInYear) {
+      activeSlotByProgram.value = {
+        ...activeSlotByProgram.value,
+        [program.id]: firstInYear.periode,
+      };
+      return;
+    }
+  }
+
+  const firstOverall = sorted[0];
+  activeSlotByProgram.value = {
+    ...activeSlotByProgram.value,
+    [program.id]: firstOverall.periode,
+  };
+  if (currentYear !== 'ALL') {
+    activeTrackerYearByProgram.value = {
+      ...activeTrackerYearByProgram.value,
+      [program.id]: getYearKeyFromPeriode(firstOverall.periode),
+    };
+  }
 }
 
 function setActiveTrackerYear(program, yearKey) {
@@ -93,6 +205,55 @@ function setActiveTrackerYear(program, yearKey) {
     ...activeTrackerYearByProgram.value,
     [program.id]: yearKey,
   };
+
+  const sorted = getSortedMonitorings(program);
+  const currentSlot = getActiveSlotKey(program);
+
+  if (yearKey === 'ALL') {
+    if (!currentSlot || !getSlotRecord(program, currentSlot)) {
+      activeSlotByProgram.value = {
+        ...activeSlotByProgram.value,
+        [program.id]: sorted[0]?.periode || null,
+      };
+    }
+    return;
+  }
+
+  if (
+    currentSlot &&
+    getYearKeyFromPeriode(currentSlot) === yearKey &&
+    getSlotRecord(program, currentSlot)
+  ) {
+    return;
+  }
+
+  const firstInYear = sorted.find((item) => getYearKeyFromPeriode(item.periode) === yearKey);
+  activeSlotByProgram.value = {
+    ...activeSlotByProgram.value,
+    [program.id]: firstInYear ? firstInYear.periode : null,
+  };
+}
+
+function navigateFilledMonitoring(program, step) {
+  const sorted = getSortedMonitorings(program);
+  if (sorted.length < 2) return;
+
+  const currentIdx = getActiveFilledIndex(program);
+  const nextIdx = currentIdx === -1 ? 0 : currentIdx + step;
+  if (nextIdx < 0 || nextIdx >= sorted.length) return;
+
+  const target = sorted[nextIdx];
+  activeSlotByProgram.value = {
+    ...activeSlotByProgram.value,
+    [program.id]: target.periode,
+  };
+
+  if (getActiveTrackerYear(program) !== 'ALL') {
+    activeTrackerYearByProgram.value = {
+      ...activeTrackerYearByProgram.value,
+      [program.id]: getYearKeyFromPeriode(target.periode),
+    };
+  }
 }
 
 function getVisibleTrackerGroups(program) {
@@ -248,6 +409,10 @@ async function loadPrograms() {
 
     await loadAllMonitorings();
 
+    programs.value.forEach((program) => {
+      syncProgramSelection(program);
+    });
+
     const programId = route.query.programId;
 
     if (programId) {
@@ -257,11 +422,18 @@ async function loadPrograms() {
 
       if (program) {
         selectedProgram.value = program;
+        expandedPrograms.value = { [program.id]: true };
         showFormModal.value = false;
         editingItem.value = null;
 
         await loadMonitorings(program);
+        syncProgramSelection(program);
+        return;
       }
+    }
+
+    if (programs.value.length > 0) {
+      expandedPrograms.value = { [programs.value[0].id]: true };
     }
   } catch (err) {
     programs.value = [];
@@ -330,6 +502,10 @@ function openAddForm(program, periodeKey = null) {
     toast.error('Semua periode monitoring (20 triwulan / 5 tahun) untuk program ini sudah terisi.');
     return;
   }
+  expandedPrograms.value = {
+    ...expandedPrograms.value,
+    [program.id]: true,
+  };
   selectedProgram.value = program;
   editingItem.value = null;
   defaultPeriode.value = targetPeriode;
@@ -337,6 +513,10 @@ function openAddForm(program, periodeKey = null) {
 }
 
 function openEditForm(program, item) {
+  expandedPrograms.value = {
+    ...expandedPrograms.value,
+    [program.id]: true,
+  };
   selectedProgram.value = program;
   editingItem.value = item;
   defaultPeriode.value = item.periode || 'TAHUN_1_TW_1';
@@ -344,12 +524,16 @@ function openEditForm(program, item) {
 }
 
 function handleSlotClick(program, slotKey) {
-  if (!authStore.isAdmin) return;
-
   const existing = getSlotRecord(program, slotKey);
   if (existing) {
-    openEditForm(program, existing);
-  } else {
+    activeSlotByProgram.value = {
+      ...activeSlotByProgram.value,
+      [program.id]: slotKey,
+    };
+    return;
+  }
+
+  if (authStore.isAdmin) {
     openAddForm(program, slotKey);
   }
 }
@@ -360,11 +544,24 @@ function closeForm() {
 }
 
 async function handleSaved() {
+  const program = selectedProgram.value;
+  const editedId = editingItem.value?.id || null;
+  const prevIds = program
+    ? new Set(getMonitorings(program).map((item) => item.id))
+    : new Set();
+
   showFormModal.value = false;
   editingItem.value = null;
 
-  if (selectedProgram.value) {
-    await loadMonitorings(selectedProgram.value);
+  if (program) {
+    await loadMonitorings(program);
+
+    const updatedList = getMonitorings(program);
+    const focusItem = editedId
+      ? updatedList.find((item) => item.id === editedId)
+      : updatedList.find((item) => !prevIds.has(item.id));
+
+    syncProgramSelection(program, focusItem?.periode || null);
   }
 }
 
@@ -385,6 +582,7 @@ async function confirmDelete() {
 
     if (program) {
       await loadMonitorings(program);
+      syncProgramSelection(program);
     }
   } catch (err) {
     toast.error(
@@ -414,11 +612,11 @@ onMounted(loadPrograms);
         <strong class="summary-value">{{ summaryStats.total }}</strong>
       </div>
       <div class="summary-card summary-card--success">
-        <span class="summary-label">Keberlanjutan Lengkap ({{ TOTAL_SLOTS }}/{{ TOTAL_SLOTS }})</span>
+        <span class="summary-label">Lengkap ({{ TOTAL_SLOTS }}/{{ TOTAL_SLOTS }})</span>
         <strong class="summary-value">{{ summaryStats.complete }}</strong>
       </div>
       <div class="summary-card summary-card--warning">
-        <span class="summary-label">Sebagian Terisi (1–{{ TOTAL_SLOTS - 1 }})</span>
+        <span class="summary-label">Sebagian (1–{{ TOTAL_SLOTS - 1 }})</span>
         <strong class="summary-value">{{ summaryStats.partial }}</strong>
       </div>
       <div class="summary-card summary-card--danger">
@@ -441,31 +639,33 @@ onMounted(loadPrograms);
       </div>
 
       <div class="filter-group">
-        <select v-model="selectedYear" class="filter-select">
+        <select v-model="selectedYear" class="filter-select" aria-label="Filter Tahun">
           <option value="">Semua Tahun</option>
           <option v-for="year in availableYears" :key="year" :value="year">
             {{ year }}
           </option>
         </select>
 
-        <select v-model="selectedStatus" class="filter-select">
+        <select v-model="selectedStatus" class="filter-select" aria-label="Filter Status Monitoring">
           <option value="">Semua Status</option>
           <option value="LENGKAP">Lengkap ({{ TOTAL_SLOTS }}/{{ TOTAL_SLOTS }})</option>
           <option value="SEBAGIAN">Sebagian (1–{{ TOTAL_SLOTS - 1 }})</option>
           <option value="BELUM">Belum Dimonitor</option>
         </select>
 
-        <button
-          type="button"
-          class="btn-reset"
-          :disabled="!hasActiveFilters"
-          @click="resetFilters"
-        >
-          Reset
-        </button>
+        <div class="filter-actions">
+          <button
+            type="button"
+            class="btn-reset"
+            :disabled="!hasActiveFilters"
+            @click="resetFilters"
+          >
+            Reset
+          </button>
 
-        <div class="program-count">
-          {{ filteredPrograms.length }} Program
+          <div class="program-count">
+            {{ filteredPrograms.length }} Program
+          </div>
         </div>
       </div>
     </div>
@@ -490,326 +690,420 @@ onMounted(loadPrograms);
         v-for="program in filteredPrograms"
         :key="program.id"
         class="program-card"
+        :class="{ 'program-card--collapsed': !isProgramExpanded(program) }"
       >
         <div class="program-header">
-          <div class="program-info">
-            <div class="program-title-row">
-              <h2>{{ program.judulProgram }}</h2>
-
-              <span
-                v-if="program.tahun"
-                class="year-badge"
-              >
-                {{ program.tahun }}
-              </span>
-
-              <span
-                class="compliance-badge"
-                :class="`compliance-${getSustainabilityStats(program).status.toLowerCase()}`"
-              >
-                {{ getSustainabilityStats(program).filledCount }}/{{ getSustainabilityStats(program).totalCount }} Triwulan
-              </span>
-            </div>
-
-            <div class="program-meta">
-              <span v-if="program.jenisProgram">
-                {{ program.jenisProgram }}
-              </span>
-
-              <span v-if="program.unitPelaksana">
-                {{ program.unitPelaksana }}
-              </span>
-
-              <span>
-                {{ getMonitorings(program).length }} Total Catatan
-              </span>
-            </div>
-          </div>
-
           <button
-            v-if="authStore.isAdmin"
-            class="btn-primary"
-            :disabled="getSustainabilityStats(program).filledCount >= TOTAL_SLOTS"
+            type="button"
+            class="program-toggle-area"
+            :aria-expanded="isProgramExpanded(program)"
             :title="
-              getSustainabilityStats(program).filledCount >= TOTAL_SLOTS
-                ? 'Seluruh 20 periode monitoring sudah terisi'
-                : 'Tambah data monitoring baru'
+              isProgramExpanded(program)
+                ? 'Klik untuk menyembunyikan detail monitoring'
+                : 'Klik untuk membuka detail monitoring'
             "
-            @click="openAddForm(program)"
+            @click="toggleProgramExpanded(program)"
           >
-            + Tambah Monitoring
-          </button>
-        </div>
-
-        <div class="sustainability-tracker">
-          <div class="tracker-header">
-            <span class="tracker-title">
-              Jadwal Monitoring Keberlanjutan 5 Tahun (Per Triwulan)
+            <span
+              class="chevron-icon"
+              :class="{ 'chevron-icon--open': isProgramExpanded(program) }"
+              aria-hidden="true"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
             </span>
-            <span v-if="authStore.isAdmin" class="tracker-hint">
-              Klik slot triwulan untuk mengisi atau mengubah data
-            </span>
-          </div>
 
-          <div class="tracker-tabs" role="tablist" aria-label="Pilih Tahun Monitoring">
-            <button
-              v-for="group in SUSTAINABILITY_GROUPS"
-              :key="group.yearKey"
-              type="button"
-              role="tab"
-              class="tracker-tab"
-              :class="{
-                'tracker-tab--active': getActiveTrackerYear(program) === group.yearKey,
-                'tracker-tab--complete': getGroupFilledCount(program, group) === group.slots.length,
-              }"
-              :aria-selected="getActiveTrackerYear(program) === group.yearKey"
-              @click="setActiveTrackerYear(program, group.yearKey)"
-            >
-              <span>{{ group.shortYearLabel }}</span>
-              <span class="tracker-tab-count">
-                {{ getGroupFilledCount(program, group) }}/{{ group.slots.length }}
-              </span>
-            </button>
+            <div class="program-info">
+              <div class="program-title-row">
+                <h2>{{ program.judulProgram }}</h2>
 
-            <button
-              type="button"
-              role="tab"
-              class="tracker-tab tracker-tab--all"
-              :class="{ 'tracker-tab--active': getActiveTrackerYear(program) === 'ALL' }"
-              :aria-selected="getActiveTrackerYear(program) === 'ALL'"
-              @click="setActiveTrackerYear(program, 'ALL')"
-            >
-              Semua (5 Thn)
-            </button>
-          </div>
+                <span
+                  v-if="program.tahun"
+                  class="year-badge"
+                >
+                  {{ program.tahun }}
+                </span>
 
-          <div class="tracker-rows">
-            <div
-              v-for="group in getVisibleTrackerGroups(program)"
-              :key="group.yearKey"
-              class="tracker-year-row"
-            >
-              <div class="tracker-year-label">
-                <span>{{ group.yearLabel }}</span>
-                <span class="tracker-year-count">
-                  {{ getGroupFilledCount(program, group) }}/{{ group.slots.length }}
+                <span
+                  class="compliance-badge"
+                  :class="`compliance-${getSustainabilityStats(program).status.toLowerCase()}`"
+                >
+                  {{ getSustainabilityStats(program).filledCount }}/{{ getSustainabilityStats(program).totalCount }} Triwulan
                 </span>
               </div>
 
-              <div class="tracker-grid">
-                <button
-                  v-for="slot in group.slots"
-                  :key="slot.key"
-                  type="button"
-                  class="slot-item"
-                  :class="{
-                    'slot-item--done': Boolean(getSlotRecord(program, slot.key)),
-                    'slot-item--clickable': authStore.isAdmin,
-                  }"
-                  :disabled="!authStore.isAdmin"
-                  @click="handleSlotClick(program, slot.key)"
-                >
-                  <div class="slot-top">
-                    <span class="slot-label">{{ slot.shortLabel }}</span>
-                    <span class="slot-status">
+              <div class="program-meta">
+                <span v-if="program.jenisProgram">
+                  {{ program.jenisProgram }}
+                </span>
+
+                <span v-if="program.unitPelaksana">
+                  {{ program.unitPelaksana }}
+                </span>
+
+                <span>
+                  {{ getMonitorings(program).length }} Total Catatan
+                </span>
+              </div>
+            </div>
+          </button>
+
+          <div v-if="authStore.isAdmin" class="program-header-actions">
+            <button
+              type="button"
+              class="btn-primary"
+              :disabled="getSustainabilityStats(program).filledCount >= TOTAL_SLOTS"
+              :title="
+                getSustainabilityStats(program).filledCount >= TOTAL_SLOTS
+                  ? 'Seluruh 20 periode monitoring sudah terisi'
+                  : 'Tambah data monitoring baru'
+              "
+              @click="openAddForm(program)"
+            >
+              + Tambah Monitoring
+            </button>
+          </div>
+        </div>
+
+        <template v-if="isProgramExpanded(program)">
+          <div class="sustainability-tracker">
+            <div class="tracker-header">
+              <span class="tracker-title">
+                Jadwal Monitoring 5 Tahun (Per Triwulan)
+              </span>
+              <span class="tracker-hint">
+                {{
+                  authStore.isAdmin
+                    ? 'Klik slot terisi untuk lihat detail, atau slot kosong untuk isi data'
+                    : 'Klik slot yang sudah terisi untuk melihat detail laporan'
+                }}
+              </span>
+            </div>
+
+            <div class="tracker-tabs" role="tablist" aria-label="Pilih Tahun Monitoring">
+              <button
+                v-for="group in SUSTAINABILITY_GROUPS"
+                :key="group.yearKey"
+                type="button"
+                role="tab"
+                class="tracker-tab"
+                :class="{
+                  'tracker-tab--active': getActiveTrackerYear(program) === group.yearKey,
+                  'tracker-tab--complete': getGroupFilledCount(program, group) === group.slots.length,
+                }"
+                :aria-selected="getActiveTrackerYear(program) === group.yearKey"
+                @click="setActiveTrackerYear(program, group.yearKey)"
+              >
+                <span>{{ group.shortYearLabel }}</span>
+                <span class="tracker-tab-count">
+                  {{ getGroupFilledCount(program, group) }}/{{ group.slots.length }}
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="tab"
+                class="tracker-tab tracker-tab--all"
+                :class="{ 'tracker-tab--active': getActiveTrackerYear(program) === 'ALL' }"
+                :aria-selected="getActiveTrackerYear(program) === 'ALL'"
+                @click="setActiveTrackerYear(program, 'ALL')"
+              >
+                Semua (5 Thn)
+              </button>
+            </div>
+
+            <div class="tracker-rows">
+              <div
+                v-for="group in getVisibleTrackerGroups(program)"
+                :key="group.yearKey"
+                class="tracker-year-row"
+              >
+                <div class="tracker-year-label">
+                  <span>{{ group.yearLabel }}</span>
+                  <span class="tracker-year-count">
+                    {{ getGroupFilledCount(program, group) }}/{{ group.slots.length }}
+                  </span>
+                </div>
+
+                <div class="tracker-grid">
+                  <button
+                    v-for="slot in group.slots"
+                    :key="slot.key"
+                    type="button"
+                    class="slot-item"
+                    :class="{
+                      'slot-item--done': Boolean(getSlotRecord(program, slot.key)),
+                      'slot-item--selected': getActiveSlotKey(program) === slot.key && Boolean(getSlotRecord(program, slot.key)),
+                      'slot-item--clickable': Boolean(getSlotRecord(program, slot.key)) || authStore.isAdmin,
+                    }"
+                    :disabled="!getSlotRecord(program, slot.key) && !authStore.isAdmin"
+                    @click="handleSlotClick(program, slot.key)"
+                  >
+                    <div class="slot-top">
+                      <span class="slot-label">{{ slot.shortLabel }}</span>
+                      <span class="slot-status">
+                        {{
+                          getSlotRecord(program, slot.key)
+                            ? '✓ Terisi'
+                            : authStore.isAdmin
+                              ? '+ Isi'
+                              : 'Belum'
+                        }}
+                      </span>
+                    </div>
+
+                    <span class="slot-sub">
                       {{
-                        getSlotRecord(program, slot.key)
-                          ? '✓ Terisi'
-                          : authStore.isAdmin
-                            ? '+ Isi'
-                            : 'Belum'
+                        getSlotRecord(program, slot.key)?.tanggalMonitoring
+                          ? formatDate(getSlotRecord(program, slot.key).tanggalMonitoring)
+                          : slot.subLabel
                       }}
                     </span>
-                  </div>
-                  <span class="slot-sub">
-                    {{
-                      getSlotRecord(program, slot.key)?.tanggalMonitoring
-                        ? formatDate(getSlotRecord(program, slot.key).tanggalMonitoring)
-                        : slot.subLabel
-                    }}
-                  </span>
-                </button>
+
+                    <span
+                      v-if="getSlotRecord(program, slot.key)?.statusKeberlanjutan"
+                      class="slot-note"
+                    >
+                      {{ getSlotRecord(program, slot.key).statusKeberlanjutan }}
+                    </span>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
-        </div>
 
-        <div class="program-divider"></div>
-
-        <div
-          v-if="isLoadingMonitoring(program)"
-          class="state-text small"
-        >
-          Memuat data monitoring...
-        </div>
-
-        <div
-          v-else-if="getMonitorings(program).length === 0"
-          class="no-monitoring"
-        >
-          <div class="no-monitoring-status">
-            <span class="no-monitoring-icon">!</span>
-            <div>
-              <strong>Belum ada data monitoring</strong>
-              <p>Belum terdapat laporan monitoring keberlanjutan untuk program ini.</p>
-            </div>
-          </div>
-        </div>
-
-        <div
-          v-else
-          class="monitoring-list"
-        >
           <div
-            v-for="item in getMonitorings(program)"
-            :key="item.id"
+            v-if="isLoadingMonitoring(program)"
+            class="state-text small"
+          >
+            Memuat data monitoring...
+          </div>
+
+          <div
+            v-else-if="getMonitorings(program).length === 0"
+            class="no-monitoring"
+          >
+            <div class="no-monitoring-status">
+              <span class="no-monitoring-icon">!</span>
+              <div>
+                <strong>Belum ada data monitoring</strong>
+                <p>Belum terdapat laporan monitoring keberlanjutan untuk program ini.</p>
+              </div>
+            </div>
+
+            <button
+              v-if="authStore.isAdmin"
+              type="button"
+              class="btn-outline"
+              @click="openAddForm(program, 'TAHUN_1_TW_1')"
+            >
+              + Isi Tahun ke-1 · TW 1
+            </button>
+          </div>
+
+          <div
+            v-else-if="!getActiveMonitoring(program)"
+            class="year-empty-state"
+          >
+            <div class="year-empty-text">
+              <strong>
+                Belum ada laporan pada {{ getActiveTrackerGroup(program)?.yearLabel || 'periode ini' }}
+              </strong>
+              <p>
+                Pilih slot triwulan di atas untuk mengisi data baru, atau pindah ke tab tahun lain yang sudah terisi.
+              </p>
+            </div>
+
+            <button
+              v-if="authStore.isAdmin && getActiveTrackerGroup(program)"
+              type="button"
+              class="btn-outline"
+              @click="openAddForm(program, getActiveTrackerGroup(program).slots[0].key)"
+            >
+              + Isi {{ getActiveTrackerGroup(program).shortYearLabel }} · TW 1
+            </button>
+          </div>
+
+          <div
+            v-else
             class="monitoring-card"
           >
             <div class="card-header">
               <div class="card-badges">
                 <span class="periode-badge">
-                  {{ periodeLabel[item.periode] || item.periode }}
+                  {{ periodeLabel[getActiveMonitoring(program).periode] || getActiveMonitoring(program).periode }}
                 </span>
 
                 <span
-                  v-if="item.statusKeberlanjutan"
+                  v-if="getActiveMonitoring(program).statusKeberlanjutan"
                   class="status-pill"
                 >
-                  Status: {{ item.statusKeberlanjutan }}
+                  Status: {{ getActiveMonitoring(program).statusKeberlanjutan }}
                 </span>
               </div>
 
-              <span class="tanggal">
-                {{ formatDate(item.tanggalMonitoring) }}
-              </span>
+              <div class="card-header-right">
+                <span class="tanggal">
+                  {{ formatDate(getActiveMonitoring(program).tanggalMonitoring) }}
+                </span>
+
+                <div
+                  v-if="getSortedMonitorings(program).length > 1"
+                  class="period-nav"
+                  aria-label="Navigasi antar periode terisi"
+                >
+                  <button
+                    type="button"
+                    class="period-nav-btn"
+                    :disabled="getActiveFilledIndex(program) <= 0"
+                    title="Periode terisi sebelumnya"
+                    @click="navigateFilledMonitoring(program, -1)"
+                  >
+                    ‹
+                  </button>
+                  <span class="period-nav-counter">
+                    {{ getActiveFilledIndex(program) + 1 }}/{{ getSortedMonitorings(program).length }}
+                  </span>
+                  <button
+                    type="button"
+                    class="period-nav-btn"
+                    :disabled="getActiveFilledIndex(program) >= getSortedMonitorings(program).length - 1"
+                    title="Periode terisi berikutnya"
+                    @click="navigateFilledMonitoring(program, 1)"
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
             </div>
 
             <div class="detail-grid">
               <div
-                v-if="item.output"
+                v-if="getActiveMonitoring(program).output"
                 class="monitoring-field"
               >
                 <strong>Output Program</strong>
-                <p>{{ item.output }}</p>
+                <p>{{ getActiveMonitoring(program).output }}</p>
               </div>
 
               <div
-                v-if="item.outcome"
+                v-if="getActiveMonitoring(program).outcome"
                 class="monitoring-field"
               >
                 <strong>Outcome / Dampak Program</strong>
-                <p>{{ item.outcome }}</p>
+                <p>{{ getActiveMonitoring(program).outcome }}</p>
               </div>
             </div>
 
             <div
-              v-if="hasFinancialInfo(item)"
+              v-if="hasFinancialInfo(getActiveMonitoring(program))"
               class="finance-box"
             >
               <div class="finance-header">
                 <span class="finance-title">Usaha &amp; Keuangan</span>
                 <span
-                  v-if="hasOmset(item)"
+                  v-if="hasOmset(getActiveMonitoring(program))"
                   class="omset-badge"
                 >
-                  Omset: {{ formatRupiah(item.omset) }}
+                  Omset: {{ formatRupiah(getActiveMonitoring(program).omset) }}
                 </span>
               </div>
 
               <div
-                v-if="item.catatanKeuangan"
+                v-if="getActiveMonitoring(program).catatanKeuangan"
                 class="monitoring-field"
               >
                 <strong>Catatan Keuangan</strong>
-                <p>{{ item.catatanKeuangan }}</p>
+                <p>{{ getActiveMonitoring(program).catatanKeuangan }}</p>
               </div>
             </div>
 
             <div
-              v-if="item.kendala || item.tindakLanjut"
+              v-if="getActiveMonitoring(program).kendala || getActiveMonitoring(program).tindakLanjut"
               class="detail-grid"
             >
               <div
-                v-if="item.kendala"
+                v-if="getActiveMonitoring(program).kendala"
                 class="monitoring-field"
               >
                 <strong>Kendala di Lapangan</strong>
-                <p>{{ item.kendala }}</p>
+                <p>{{ getActiveMonitoring(program).kendala }}</p>
               </div>
 
               <div
-                v-if="item.tindakLanjut"
+                v-if="getActiveMonitoring(program).tindakLanjut"
                 class="monitoring-field"
               >
                 <strong>Tindak Lanjut / Rekomendasi</strong>
-                <p>{{ item.tindakLanjut }}</p>
+                <p>{{ getActiveMonitoring(program).tindakLanjut }}</p>
               </div>
             </div>
 
             <div
-              v-if="hasAnyAttachment(item)"
+              v-if="hasAnyAttachment(getActiveMonitoring(program))"
               class="attachments-bar"
             >
               <span class="attachments-label">Lampiran:</span>
 
               <div class="attachments-list">
                 <button
-                  v-if="item.fileOutcome"
+                  v-if="getActiveMonitoring(program).fileOutcome"
                   type="button"
                   class="attachment-chip"
-                  :disabled="openingFileKey === `${item.id}-outcome`"
-                  :title="formatStoredFilename(item.fileOutcome)"
-                  @click="openMonitoringFile(item, 'outcome')"
+                  :disabled="openingFileKey === `${getActiveMonitoring(program).id}-outcome`"
+                  :title="formatStoredFilename(getActiveMonitoring(program).fileOutcome)"
+                  @click="openMonitoringFile(getActiveMonitoring(program), 'outcome')"
                 >
                   <span>📄</span>
                   <span>
                     {{
-                      openingFileKey === `${item.id}-outcome`
+                      openingFileKey === `${getActiveMonitoring(program).id}-outcome`
                         ? 'Membuka...'
-                        : `Laporan Output/Outcome (${formatStoredFilename(item.fileOutcome)})`
+                        : `Laporan Output/Outcome (${formatStoredFilename(getActiveMonitoring(program).fileOutcome)})`
                     }}
                   </span>
                 </button>
 
                 <button
-                  v-if="item.fileKeuangan"
+                  v-if="getActiveMonitoring(program).fileKeuangan"
                   type="button"
                   class="attachment-chip"
-                  :disabled="openingFileKey === `${item.id}-keuangan`"
-                  :title="formatStoredFilename(item.fileKeuangan)"
-                  @click="openMonitoringFile(item, 'keuangan')"
+                  :disabled="openingFileKey === `${getActiveMonitoring(program).id}-keuangan`"
+                  :title="formatStoredFilename(getActiveMonitoring(program).fileKeuangan)"
+                  @click="openMonitoringFile(getActiveMonitoring(program), 'keuangan')"
                 >
                   <span>📊</span>
                   <span>
                     {{
-                      openingFileKey === `${item.id}-keuangan`
+                      openingFileKey === `${getActiveMonitoring(program).id}-keuangan`
                         ? 'Membuka...'
-                        : `Laporan Keuangan (${formatStoredFilename(item.fileKeuangan)})`
+                        : `Laporan Keuangan (${formatStoredFilename(getActiveMonitoring(program).fileKeuangan)})`
                     }}
                   </span>
                 </button>
 
                 <button
-                  v-if="item.dokumenPendukungFile"
+                  v-if="getActiveMonitoring(program).dokumenPendukungFile"
                   type="button"
                   class="attachment-chip"
-                  :disabled="openingFileKey === `${item.id}-pendukung`"
-                  :title="formatStoredFilename(item.dokumenPendukungFile)"
-                  @click="openMonitoringFile(item, 'pendukung')"
+                  :disabled="openingFileKey === `${getActiveMonitoring(program).id}-pendukung`"
+                  :title="formatStoredFilename(getActiveMonitoring(program).dokumenPendukungFile)"
+                  @click="openMonitoringFile(getActiveMonitoring(program), 'pendukung')"
                 >
                   <span>📎</span>
                   <span>
                     {{
-                      openingFileKey === `${item.id}-pendukung`
+                      openingFileKey === `${getActiveMonitoring(program).id}-pendukung`
                         ? 'Membuka...'
-                        : `Dokumen Pendukung (${formatStoredFilename(item.dokumenPendukungFile)})`
+                        : `Dokumen Pendukung (${formatStoredFilename(getActiveMonitoring(program).dokumenPendukungFile)})`
                     }}
                   </span>
                 </button>
 
                 <a
-                  v-else-if="item.dokumenPendukung"
-                  :href="item.dokumenPendukung"
+                  v-else-if="getActiveMonitoring(program).dokumenPendukung"
+                  :href="getActiveMonitoring(program).dokumenPendukung"
                   target="_blank"
                   rel="noopener"
                   class="attachment-chip attachment-chip--link"
@@ -822,10 +1116,10 @@ onMounted(loadPrograms);
 
             <div class="card-footer">
               <span
-                v-if="item.petugas"
+                v-if="getActiveMonitoring(program).petugas"
                 class="petugas"
               >
-                Dicatat oleh {{ item.petugas.name }}
+                Dicatat oleh {{ getActiveMonitoring(program).petugas.name }}
               </span>
 
               <span
@@ -840,22 +1134,24 @@ onMounted(loadPrograms);
                 class="card-actions"
               >
                 <button
-                  class="link-btn"
-                  @click="openEditForm(program, item)"
+                  type="button"
+                  class="action-btn action-btn--primary"
+                  @click="openEditForm(program, getActiveMonitoring(program))"
                 >
                   Edit
                 </button>
 
                 <button
-                  class="link-btn link-btn--danger"
-                  @click="askDelete(program, item)"
+                  type="button"
+                  class="action-btn action-btn--danger"
+                  @click="askDelete(program, getActiveMonitoring(program))"
                 >
                   Hapus
                 </button>
               </div>
             </div>
           </div>
-        </div>
+        </template>
       </div>
     </div>
 
@@ -904,6 +1200,7 @@ onMounted(loadPrograms);
   margin: var(--space-1) 0 0;
   color: var(--color-ink-500);
   font-size: var(--text-sm);
+  line-height: 1.5;
 }
 
 .summary-grid {
@@ -920,6 +1217,7 @@ onMounted(loadPrograms);
   display: flex;
   flex-direction: column;
   gap: var(--space-1);
+  min-width: 0;
 }
 
 .summary-label {
@@ -994,6 +1292,12 @@ onMounted(loadPrograms);
   flex-wrap: wrap;
 }
 
+.filter-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+}
+
 .filter-select {
   padding: var(--space-2) var(--space-3);
   height: 38px;
@@ -1034,7 +1338,7 @@ onMounted(loadPrograms);
 .program-list {
   display: flex;
   flex-direction: column;
-  gap: var(--space-5);
+  gap: var(--space-4);
 }
 
 .program-card {
@@ -1045,6 +1349,15 @@ onMounted(loadPrograms);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  transition: border-color 0.15s ease;
+}
+
+.program-card--collapsed {
+  padding: var(--space-4) var(--space-5);
+}
+
+.program-card--collapsed:hover {
+  border-color: var(--color-primary-500);
 }
 
 .program-header {
@@ -1052,6 +1365,46 @@ onMounted(loadPrograms);
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-4);
+}
+
+.program-toggle-area {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chevron-icon {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 6px;
+  background: var(--color-surface-muted, #f8fafc);
+  border: 1px solid var(--color-border);
+  color: var(--color-ink-600, #475569);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s ease, background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.program-toggle-area:hover .chevron-icon {
+  border-color: var(--color-primary-500);
+  color: var(--color-primary-600);
+}
+
+.chevron-icon--open {
+  transform: rotate(90deg);
+  background: var(--color-primary-100);
+  border-color: transparent;
+  color: var(--color-primary-600);
 }
 
 .program-info {
@@ -1070,6 +1423,7 @@ onMounted(loadPrograms);
   margin: 0;
   font-size: var(--text-lg);
   color: var(--color-ink-900);
+  line-height: 1.35;
 }
 
 .year-badge {
@@ -1111,7 +1465,7 @@ onMounted(loadPrograms);
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: var(--space-3);
+  gap: var(--space-2) var(--space-3);
   margin-top: var(--space-2);
   color: var(--color-ink-500);
   font-size: var(--text-xs);
@@ -1120,6 +1474,50 @@ onMounted(loadPrograms);
 .program-meta span + span::before {
   content: '•';
   margin-right: var(--space-3);
+}
+
+.program-header-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+}
+
+.btn-primary {
+  padding: var(--space-2) var(--space-4);
+  min-height: 36px;
+  background: var(--color-primary-600);
+  color: white;
+  border: none;
+  border-radius: var(--radius-sm);
+  font-size: var(--text-sm);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-primary:hover:not(:disabled) {
+  opacity: 0.92;
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.btn-outline {
+  padding: 8px 14px;
+  background: var(--color-surface);
+  color: var(--color-primary-600);
+  border: 1px solid var(--color-primary-500, var(--color-primary-600));
+  border-radius: var(--radius-sm);
+  font-size: var(--text-xs);
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.btn-outline:hover {
+  background: var(--color-primary-100);
 }
 
 .sustainability-tracker {
@@ -1161,6 +1559,7 @@ onMounted(loadPrograms);
 }
 
 .tracker-tab {
+  flex: 0 0 auto;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -1172,6 +1571,7 @@ onMounted(loadPrograms);
   font-size: var(--text-xs);
   font-weight: 600;
   cursor: pointer;
+  white-space: nowrap;
   transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
 }
 
@@ -1253,7 +1653,8 @@ onMounted(loadPrograms);
   background: var(--color-surface);
   text-align: left;
   width: 100%;
-  transition: border-color 0.15s ease, background 0.15s ease;
+  min-width: 0;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
 .slot-item--clickable {
@@ -1262,22 +1663,30 @@ onMounted(loadPrograms);
 
 .slot-item--clickable:hover {
   border-color: var(--color-primary-600);
-  background: var(--color-primary-50, #f0f9ff);
+  background: var(--color-primary-50, #f0fdf4);
 }
 
 .slot-item--done {
   border-style: solid;
-  border-color: rgba(22, 163, 74, 0.35);
-  background: rgba(22, 163, 74, 0.06);
+  border-color: rgba(22, 163, 74, 0.32);
+  background: rgba(22, 163, 74, 0.05);
 }
 
 .slot-item--done.slot-item--clickable:hover {
   border-color: var(--color-success-600, #16a34a);
-  background: rgba(22, 163, 74, 0.11);
+  background: rgba(22, 163, 74, 0.1);
+}
+
+.slot-item--selected {
+  border-style: solid;
+  border-color: var(--color-primary-600);
+  background: var(--color-primary-100);
+  box-shadow: 0 0 0 2px rgba(22, 163, 74, 0.18);
 }
 
 .slot-item:disabled {
   cursor: default;
+  opacity: 0.72;
 }
 
 .slot-top {
@@ -1285,7 +1694,7 @@ onMounted(loadPrograms);
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-2);
+  gap: 6px;
 }
 
 .slot-label {
@@ -1298,52 +1707,37 @@ onMounted(loadPrograms);
   font-size: 11px;
   font-weight: 600;
   color: var(--color-ink-500);
+  white-space: nowrap;
 }
 
-.slot-item--done .slot-status {
+.slot-item--done .slot-status,
+.slot-item--selected .slot-status {
   color: var(--color-success-600, #16a34a);
 }
 
 .slot-sub {
   font-size: 11px;
   color: var(--color-ink-500);
-}
-
-.program-divider {
-  height: 1px;
-  background: var(--color-border);
-}
-
-.btn-primary {
-  padding: var(--space-2) var(--space-4);
-  background: var(--color-primary-600);
-  color: white;
-  border: none;
-  border-radius: var(--radius-sm);
-  font-size: var(--text-sm);
-  font-weight: 600;
-  cursor: pointer;
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.btn-primary:hover:not(:disabled) {
-  opacity: 0.9;
-}
-
-.btn-primary:disabled {
-  opacity: 0.55;
-  cursor: not-allowed;
-}
-
-.monitoring-list {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-4);
+.slot-note {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--color-ink-700);
+  width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .monitoring-card {
   background: var(--color-surface);
   border: 1px solid var(--color-border);
+  border-left: 4px solid var(--color-primary-600);
   border-radius: var(--radius-sm);
   padding: var(--space-4);
   display: flex;
@@ -1364,6 +1758,13 @@ onMounted(loadPrograms);
   align-items: center;
   gap: var(--space-2);
   flex-wrap: wrap;
+}
+
+.card-header-right {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-left: auto;
 }
 
 .periode-badge {
@@ -1387,6 +1788,50 @@ onMounted(loadPrograms);
 .tanggal {
   font-size: var(--text-sm);
   color: var(--color-ink-500);
+  white-space: nowrap;
+}
+
+.period-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  background: var(--color-surface-muted, #f8fafc);
+}
+
+.period-nav-btn {
+  width: 26px;
+  height: 26px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--color-ink-700);
+  font-size: 16px;
+  line-height: 1;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.period-nav-btn:hover:not(:disabled) {
+  background: var(--color-surface);
+  color: var(--color-primary-600);
+}
+
+.period-nav-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.period-nav-counter {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--color-ink-600, #475569);
+  padding: 0 4px;
   white-space: nowrap;
 }
 
@@ -1530,33 +1975,67 @@ onMounted(loadPrograms);
 .card-actions {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: 8px;
 }
 
-.link-btn {
-  background: none;
-  border: none;
-  color: var(--color-primary-600);
-  font-size: var(--text-sm);
-  font-weight: 500;
+.action-btn {
+  padding: 6px 12px;
+  border-radius: 6px;
+  font-size: var(--text-xs);
+  font-weight: 600;
   cursor: pointer;
-  padding: 0;
+  border: 1px solid transparent;
+  transition: background 0.15s ease, border-color 0.15s ease;
 }
 
-.link-btn:hover {
-  text-decoration: underline;
+.action-btn--primary {
+  background: var(--color-primary-100);
+  color: var(--color-primary-600);
 }
 
-.link-btn--danger {
-  color: var(--color-danger-600);
+.action-btn--primary:hover {
+  border-color: var(--color-primary-500);
+}
+
+.action-btn--danger {
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--color-danger-600, #dc2626);
+}
+
+.action-btn--danger:hover {
+  border-color: rgba(220, 38, 38, 0.35);
+}
+
+.year-empty-state {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-muted, #f8fafc);
+}
+
+.year-empty-text strong {
+  display: block;
+  font-size: var(--text-sm);
+  color: var(--color-ink-800, #1e293b);
+}
+
+.year-empty-text p {
+  margin: 4px 0 0;
+  font-size: var(--text-xs);
+  color: var(--color-ink-500);
+  line-height: 1.5;
 }
 
 .no-monitoring {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-5);
-  padding: var(--space-4) var(--space-5);
+  gap: var(--space-4);
+  padding: var(--space-4);
   border: 1px solid rgba(220, 38, 38, 0.18);
   border-left: 4px solid var(--color-danger-600);
   border-radius: var(--radius-sm);
@@ -1651,13 +2130,30 @@ onMounted(loadPrograms);
 }
 
 @media (max-width: 768px) {
-  .program-header {
-    flex-direction: column;
+  .page {
+    gap: var(--space-4);
+  }
+
+  .page-header h1 {
+    font-size: var(--text-xl, 1.35rem);
+  }
+
+  .summary-grid {
+    gap: var(--space-3);
+  }
+
+  .summary-card {
+    padding: 12px 14px;
+  }
+
+  .summary-value {
+    font-size: var(--text-xl, 1.35rem);
   }
 
   .toolbar {
     flex-direction: column;
     align-items: stretch;
+    padding: 12px;
   }
 
   .search-box {
@@ -1667,32 +2163,101 @@ onMounted(loadPrograms);
   }
 
   .filter-group {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
     width: 100%;
   }
 
   .filter-select {
-    flex: 1 1 140px;
+    width: 100%;
+    min-width: 0;
   }
 
-  .program-count {
-    margin-left: auto;
+  .filter-actions {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+
+  .program-card,
+  .program-card--collapsed {
+    padding: 14px;
+  }
+
+  .program-header {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .program-toggle-area {
+    width: 100%;
+  }
+
+  .program-title-row h2 {
+    font-size: var(--text-base, 1rem);
+  }
+
+  .program-header-actions {
+    width: 100%;
+  }
+
+  .program-header-actions .btn-primary {
+    width: 100%;
+    text-align: center;
+  }
+
+  .sustainability-tracker {
+    padding: 12px;
+  }
+
+  .tracker-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    margin: 0 -2px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .tracker-tabs::-webkit-scrollbar {
+    display: none;
   }
 
   .detail-grid {
     grid-template-columns: 1fr;
+    gap: var(--space-3);
   }
 
-  .card-header,
-  .card-footer {
+  .card-header {
     align-items: flex-start;
     flex-direction: column;
+    gap: 8px;
+  }
+
+  .card-header-right {
+    width: 100%;
+    margin-left: 0;
+    justify-content: space-between;
+  }
+
+  .card-footer {
+    align-items: stretch;
+    flex-direction: column;
+    gap: 10px;
   }
 
   .card-actions {
-    align-self: flex-end;
+    width: 100%;
   }
 
-  .no-monitoring {
+  .action-btn {
+    flex: 1;
+    padding: 9px 12px;
+    text-align: center;
+  }
+
+  .no-monitoring,
+  .year-empty-state {
     align-items: stretch;
     flex-direction: column;
   }
@@ -1700,16 +2265,39 @@ onMounted(loadPrograms);
   .no-monitoring-status {
     align-items: flex-start;
   }
+
+  .btn-outline {
+    width: 100%;
+    text-align: center;
+  }
 }
 
 @media (max-width: 520px) {
-  .summary-grid,
-  .tracker-grid {
-    grid-template-columns: 1fr;
+  .slot-item {
+    padding: 9px 10px;
+  }
+
+  .attachments-list {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .attachment-chip {
+    width: 100%;
+    box-sizing: border-box;
+    justify-content: flex-start;
   }
 
   .attachment-chip span:last-child {
-    max-width: 210px;
+    max-width: none;
+    flex: 1;
+  }
+}
+
+@media (max-width: 340px) {
+  .summary-grid,
+  .tracker-grid {
+    grid-template-columns: 1fr;
   }
 }
 </style>
