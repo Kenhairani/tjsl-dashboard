@@ -1,7 +1,6 @@
 const prisma = require('../config/database');
 
 async function ensureDocumentChecklist(programId) {
-
   const documentTypes = await prisma.documentType.findMany({
     where: {
       OR: [
@@ -44,7 +43,6 @@ const KATEGORI_LABEL = {
   CEREMONY: 'CEREMONY',
   MONITORING_TAHUN_INI: 'MONITORING TAHUN INI',
   PENGUKURAN: 'PENGUKURAN',
-  MONITORING_TAHUN_BERIKUTNYA: 'MONITORING TAHUN BERIKUTNYA',
 };
 
 async function calculateStatusPengajuan(programId) {
@@ -102,4 +100,9 @@ async function refreshProgramStatus(programId) {
   });
 }
 
-module.exports = { calculateProgramStatus, calculateStatusPengajuan, refreshProgramStatus, ensureDocumentChecklist };
+module.exports = {
+  calculateProgramStatus,
+  calculateStatusPengajuan,
+  refreshProgramStatus,
+  ensureDocumentChecklist,
+};

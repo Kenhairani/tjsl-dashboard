@@ -23,6 +23,8 @@ const openingId = ref(null);
 const items = ref([]);
 const availableYears = ref([]);
 const documentTypes = ref([]);
+const expandedPrograms = ref({});
+
 const ringkasan = ref({
   totalSemua: 0,
   totalDokumentasi: 0,
@@ -32,7 +34,7 @@ const ringkasan = ref({
 
 const pagination = reactive({
   page: 1,
-  limit: 12,
+  limit: 50,
   total: 0,
   totalPages: 1,
 });
@@ -47,6 +49,33 @@ const filters = reactive({
 const hasActiveFilters = computed(() => Boolean(
   filters.search.trim() || filters.tahun || filters.grup || filters.sourceType,
 ));
+
+const groupedPrograms = computed(() => {
+  const groupMap = new Map();
+
+  for (const item of items.value) {
+    const progId = item.programId || item.program?.id || `unknown-${getItemId(item)}`;
+    if (!groupMap.has(progId)) {
+      groupMap.set(progId, {
+        programId: item.programId || item.program?.id || null,
+        groupKey: String(progId),
+        program: item.program || {},
+        items: [],
+        latestDate: item.uploadedAt || item.updatedAt || null,
+      });
+    }
+
+    const group = groupMap.get(progId);
+    group.items.push(item);
+
+    const itemDate = item.uploadedAt || item.updatedAt;
+    if (itemDate && (!group.latestDate || new Date(itemDate) > new Date(group.latestDate))) {
+      group.latestDate = itemDate;
+    }
+  }
+
+  return Array.from(groupMap.values());
+});
 
 // State Modal Tambah / Edit Item (Admin)
 const showModal = ref(false);
@@ -108,10 +137,7 @@ function formatStoredFilename(filePath) {
   return base.replace(/^\d+-[a-f0-9]+-/i, '') || base;
 }
 
-function getItemLabel(item) {
-  if (item?.judul && String(item.judul).trim()) {
-    return String(item.judul).trim();
-  }
+function getItemSourceLabel(item) {
   if (item?.sourceType === 'FILE' && item?.filePath) {
     return formatStoredFilename(item.filePath);
   }
@@ -126,8 +152,71 @@ function getItemLabel(item) {
   return '';
 }
 
+function getItemLabel(item) {
+  if (item?.judul && String(item.judul).trim()) {
+    return String(item.judul).trim();
+  }
+  return getItemSourceLabel(item) || 'Lampiran';
+}
+
+function getItemSubSource(item) {
+  if (!item?.judul || !String(item.judul).trim()) return '';
+  return getItemSourceLabel(item);
+}
+
 function getItemId(item) {
   return item?.itemId || item?.id;
+}
+
+function isProgramExpanded(groupKey) {
+  return Boolean(expandedPrograms.value[groupKey]);
+}
+
+function toggleProgramExpanded(groupKey) {
+  expandedPrograms.value = {
+    ...expandedPrograms.value,
+    [groupKey]: !expandedPrograms.value[groupKey],
+  };
+}
+
+function syncExpandedPrograms(preferredProgramId = null) {
+  const groups = groupedPrograms.value;
+  if (groups.length === 0) {
+    expandedPrograms.value = {};
+    return;
+  }
+
+  if (preferredProgramId) {
+    expandedPrograms.value = {
+      ...expandedPrograms.value,
+      [String(preferredProgramId)]: true,
+    };
+    return;
+  }
+
+  if (hasActiveFilters.value) {
+    const allOpen = {};
+    groups.forEach((group) => {
+      allOpen[group.groupKey] = true;
+    });
+    expandedPrograms.value = allOpen;
+    return;
+  }
+
+  const nextExpanded = {};
+  let hasOpen = false;
+  groups.forEach((group) => {
+    if (expandedPrograms.value[group.groupKey]) {
+      nextExpanded[group.groupKey] = true;
+      hasOpen = true;
+    }
+  });
+
+  if (!hasOpen) {
+    nextExpanded[groups[0].groupKey] = true;
+  }
+
+  expandedPrograms.value = nextExpanded;
 }
 
 async function extractErrorMessage(err, fallback) {
@@ -149,7 +238,7 @@ async function extractErrorMessage(err, fallback) {
   );
 }
 
-async function fetchPublications(page = 1) {
+async function fetchPublications(page = 1, preferredProgramId = null) {
   const requestId = ++latestRequestId;
   const targetPage = Math.max(1, Number(page) || 1);
 
@@ -189,6 +278,8 @@ async function fetchPublications(page = 1) {
     pagination.page = nextPage;
     pagination.total = nextTotal;
     pagination.totalPages = nextTotalPages;
+
+    syncExpandedPrograms(preferredProgramId);
   } catch (err) {
     if (requestId !== latestRequestId) return;
     items.value = [];
@@ -222,6 +313,7 @@ function resetFilters() {
   filters.tahun = '';
   filters.grup = '';
   filters.sourceType = '';
+  expandedPrograms.value = {};
   fetchPublications(1);
 }
 
@@ -330,10 +422,13 @@ async function ensureProgramOptionsLoaded() {
   }
 }
 
-async function openUploadModal() {
+async function openUploadModal(preselectedProgramId = null) {
   if (!isAdmin.value) return;
   editingItem.value = null;
   resetUploadForm();
+  if (preselectedProgramId) {
+    uploadForm.programId = preselectedProgramId;
+  }
   showModal.value = true;
   await ensureProgramOptionsLoaded();
 }
@@ -468,6 +563,7 @@ async function submitUpload() {
   try {
     if (editingItem.value) {
       const targetItemId = getItemId(editingItem.value);
+      const targetProgramId = editingItem.value.programId || editingItem.value.program?.id || null;
 
       if (uploadForm.mode === 'FILE') {
         if (uploadForm.file) {
@@ -488,10 +584,11 @@ async function submitUpload() {
       editingItem.value = null;
       resetUploadForm();
       showSuccess('Item dokumentasi / publikasi berhasil diperbarui');
-      await fetchPublications(pagination.page);
+      await fetchPublications(pagination.page, targetProgramId);
     } else {
+      const targetProgramId = uploadForm.programId;
       const documentId = await resolveDocumentId(
-        uploadForm.programId,
+        targetProgramId,
         uploadForm.documentTypeId,
       );
 
@@ -514,7 +611,7 @@ async function submitUpload() {
       showModal.value = false;
       resetUploadForm();
       showSuccess('Dokumentasi / publikasi berhasil ditambahkan');
-      await fetchPublications(1);
+      await fetchPublications(1, targetProgramId);
     }
   } catch (err) {
     modalError.value = await extractErrorMessage(
@@ -537,6 +634,7 @@ async function confirmDeleteItem() {
 
   deleting.value = true;
   const targetItemId = getItemId(deleteTarget.value);
+  const targetProgramId = deleteTarget.value.programId || deleteTarget.value.program?.id || null;
 
   try {
     await documentService.deleteDocumentItem(targetItemId);
@@ -546,7 +644,7 @@ async function confirmDeleteItem() {
     const nextPage = items.value.length <= 1 && pagination.page > 1
       ? pagination.page - 1
       : pagination.page;
-    await fetchPublications(nextPage);
+    await fetchPublications(nextPage, targetProgramId);
   } catch (err) {
     deleteTarget.value = null;
     showActionError(await extractErrorMessage(err, 'Gagal menghapus item dokumentasi'));
@@ -573,14 +671,14 @@ onBeforeUnmount(() => {
       <div>
         <h1>Publikasi &amp; Dokumentasi</h1>
         <p>
-          Galeri terpusat dokumentasi kegiatan, testimoni, narasi, dan publikasi dari seluruh program TJSL (mendukung banyak file &amp; link per program).
+          Galeri terpusat dokumentasi kegiatan, testimoni, narasi, dan publikasi yang dikelompokkan rapi per program TJSL.
         </p>
       </div>
       <button
         v-if="isAdmin"
         type="button"
         class="btn-primary"
-        @click="openUploadModal"
+        @click="openUploadModal()"
       >
         + Tambah Dokumentasi
       </button>
@@ -628,46 +726,51 @@ onBeforeUnmount(() => {
         />
       </div>
 
-      <select
-        v-model="filters.tahun"
-        class="input-control"
-        @change="handleDropdownChange"
-      >
-        <option value="">Semua Tahun</option>
-        <option v-for="yr in availableYears" :key="yr" :value="yr">
-          {{ yr }}
-        </option>
-      </select>
+      <div class="filter-controls">
+        <select
+          v-model="filters.tahun"
+          class="input-control"
+          aria-label="Filter Tahun"
+          @change="handleDropdownChange"
+        >
+          <option value="">Semua Tahun</option>
+          <option v-for="yr in availableYears" :key="yr" :value="yr">
+            {{ yr }}
+          </option>
+        </select>
 
-      <select
-        v-model="filters.grup"
-        class="input-control"
-        @change="handleDropdownChange"
-      >
-        <option value="">Semua Kategori</option>
-        <option value="DOKUMENTASI">Dokumentasi</option>
-        <option value="PUBLIKASI">Publikasi &amp; Narasi</option>
-        <option value="TESTIMONI">Testimoni</option>
-      </select>
+        <select
+          v-model="filters.grup"
+          class="input-control"
+          aria-label="Filter Kategori"
+          @change="handleDropdownChange"
+        >
+          <option value="">Semua Kategori</option>
+          <option value="DOKUMENTASI">Dokumentasi</option>
+          <option value="PUBLIKASI">Publikasi &amp; Narasi</option>
+          <option value="TESTIMONI">Testimoni</option>
+        </select>
 
-      <select
-        v-model="filters.sourceType"
-        class="input-control"
-        @change="handleDropdownChange"
-      >
-        <option value="">Semua Sumber</option>
-        <option value="FILE">File Upload</option>
-        <option value="LINK">Link Eksternal</option>
-      </select>
+        <select
+          v-model="filters.sourceType"
+          class="input-control"
+          aria-label="Filter Sumber"
+          @change="handleDropdownChange"
+        >
+          <option value="">Semua Sumber</option>
+          <option value="FILE">File Upload</option>
+          <option value="LINK">Link Eksternal</option>
+        </select>
 
-      <button
-        type="button"
-        class="btn-secondary"
-        :disabled="!hasActiveFilters"
-        @click="resetFilters"
-      >
-        Reset
-      </button>
+        <button
+          type="button"
+          class="btn-secondary"
+          :disabled="!hasActiveFilters"
+          @click="resetFilters"
+        >
+          Reset
+        </button>
+      </div>
     </div>
 
     <!-- Content -->
@@ -683,7 +786,7 @@ onBeforeUnmount(() => {
       </button>
     </div>
 
-    <div v-else-if="items.length === 0" class="state-box">
+    <div v-else-if="groupedPrograms.length === 0" class="state-box">
       <template v-if="hasActiveFilters">
         <strong>Tidak ada dokumentasi yang cocok dengan filter ini.</strong>
         <p>Coba ubah kata kunci pencarian atau klik tombol <b>Reset</b> untuk menampilkan semua berkas.</p>
@@ -696,84 +799,157 @@ onBeforeUnmount(() => {
       </template>
     </div>
 
-    <div v-else class="gallery-grid">
-      <article v-for="(item, index) in items" :key="getItemId(item) ?? index" class="pub-card">
-        <div class="card-top">
-          <span class="badge" :class="getBadgeClass(item.documentType?.namaDokumen)">
-            {{ item.documentType?.namaDokumen || 'DOKUMEN' }}
-          </span>
-          <span class="source-pill" :class="item.sourceType === 'LINK' ? 'pill-link' : 'pill-file'">
-            {{ item.sourceType === 'LINK' ? 'Link' : 'File' }}
-          </span>
-        </div>
-
-        <div class="card-heading">
-          <h3 class="card-title" :title="item.program?.judulProgram">
-            {{ item.program?.judulProgram || 'Program Tanpa Judul' }}
-          </h3>
-          <p
-            v-if="getItemLabel(item)"
-            class="card-item-label"
-            :title="getItemLabel(item)"
+    <!-- Daftar Grup per Program -->
+    <div v-else class="program-group-list">
+      <section
+        v-for="group in groupedPrograms"
+        :key="group.groupKey"
+        class="program-group-card"
+        :class="{ 'program-group-card--collapsed': !isProgramExpanded(group.groupKey) }"
+      >
+        <div class="group-header">
+          <button
+            type="button"
+            class="group-toggle-area"
+            :aria-expanded="isProgramExpanded(group.groupKey)"
+            :title="
+              isProgramExpanded(group.groupKey)
+                ? 'Klik untuk menyembunyikan daftar berkas'
+                : 'Klik untuk membuka daftar berkas'
+            "
+            @click="toggleProgramExpanded(group.groupKey)"
           >
-            {{ getItemLabel(item) }}
-          </p>
-        </div>
+            <span
+              class="chevron-icon"
+              :class="{ 'chevron-icon--open': isProgramExpanded(group.groupKey) }"
+              aria-hidden="true"
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2">
+                <polyline points="9 18 15 12 9 6" />
+              </svg>
+            </span>
 
-        <div class="card-meta">
-          <div><b>Tahun:</b> {{ item.program?.tahun || '-' }}</div>
-          <div><b>Unit:</b> {{ item.program?.unitPelaksana || '-' }}</div>
-          <div><b>Pemohon:</b> {{ item.program?.lembagaPemohon || '-' }}</div>
-          <div>
-            <b>Diunggah:</b> {{ formatDate(item.uploadedAt || item.updatedAt) }}
-            <template v-if="item.uploadedBy?.name">
-              · {{ item.uploadedBy.name }}
-            </template>
+            <div class="group-info">
+              <div class="group-title-row">
+                <h2>{{ group.program?.judulProgram || 'Program Tanpa Judul' }}</h2>
+
+                <span v-if="group.program?.tahun" class="year-badge">
+                  {{ group.program.tahun }}
+                </span>
+
+                <span class="count-badge">
+                  {{ group.items.length }} Berkas
+                </span>
+              </div>
+
+              <div class="group-meta">
+                <span v-if="group.program?.unitPelaksana">
+                  {{ group.program.unitPelaksana }}
+                </span>
+                <span v-if="group.program?.lembagaPemohon">
+                  {{ group.program.lembagaPemohon }}
+                </span>
+                <span v-if="group.latestDate">
+                  Diperbarui {{ formatDate(group.latestDate) }}
+                </span>
+              </div>
+            </div>
+          </button>
+
+          <div class="group-header-actions">
+            <button
+              type="button"
+              class="btn-outline btn-header-sm"
+              :disabled="!group.programId"
+              @click="goToProgram(group.programId)"
+            >
+              Detail Program
+            </button>
+
+            <button
+              v-if="isAdmin"
+              type="button"
+              class="btn-primary btn-header-sm"
+              @click="openUploadModal(group.programId)"
+            >
+              + Tambah
+            </button>
           </div>
         </div>
 
-        <div class="card-actions">
-          <button
-            type="button"
-            class="btn-primary btn-sm"
-            :disabled="openingId === getItemId(item)"
-            @click="handleOpenItem(item)"
+        <div v-if="isProgramExpanded(group.groupKey)" class="group-items-list">
+          <div
+            v-for="(item, index) in group.items"
+            :key="getItemId(item) ?? index"
+            class="pub-item-row"
           >
-            {{
-              openingId === getItemId(item)
-                ? 'Membuka...'
-                : item.sourceType === 'LINK'
-                  ? 'Buka Link'
-                  : 'Buka File'
-            }}
-          </button>
-          <button
-            type="button"
-            class="btn-outline btn-sm"
-            :disabled="!item.programId"
-            @click="goToProgram(item.programId)"
-          >
-            Detail Program
-          </button>
-        </div>
+            <div class="pub-item-main">
+              <div class="pub-item-badges">
+                <span class="badge" :class="getBadgeClass(item.documentType?.namaDokumen)">
+                  {{ item.documentType?.namaDokumen || 'DOKUMEN' }}
+                </span>
+                <span class="source-pill" :class="item.sourceType === 'LINK' ? 'pill-link' : 'pill-file'">
+                  {{ item.sourceType === 'LINK' ? 'Link' : 'File' }}
+                </span>
+              </div>
 
-        <div v-if="isAdmin" class="card-admin-actions">
-          <button
-            type="button"
-            class="link-btn"
-            @click="openEditModal(item)"
-          >
-            Edit Item
-          </button>
-          <button
-            type="button"
-            class="link-btn link-btn--danger"
-            @click="askDeleteItem(item)"
-          >
-            Hapus
-          </button>
+              <div class="pub-item-text">
+                <span class="pub-item-title" :title="getItemLabel(item)">
+                  {{ getItemLabel(item) }}
+                </span>
+
+                <span class="pub-item-sub">
+                  <template v-if="getItemSubSource(item)">
+                    <span class="pub-item-source-text" :title="getItemSubSource(item)">
+                      {{ getItemSubSource(item) }}
+                    </span>
+                    <span aria-hidden="true">·</span>
+                  </template>
+                  <span>{{ formatDate(item.uploadedAt || item.updatedAt) }}</span>
+                  <template v-if="item.uploadedBy?.name">
+                    <span aria-hidden="true">·</span>
+                    <span>{{ item.uploadedBy.name }}</span>
+                  </template>
+                </span>
+              </div>
+            </div>
+
+            <div class="pub-item-actions">
+              <button
+                type="button"
+                class="item-btn item-btn--primary"
+                :disabled="openingId === getItemId(item)"
+                @click="handleOpenItem(item)"
+              >
+                {{
+                  openingId === getItemId(item)
+                    ? 'Membuka...'
+                    : item.sourceType === 'LINK'
+                      ? 'Buka Link ↗'
+                      : 'Buka File ↗'
+                }}
+              </button>
+
+              <template v-if="isAdmin">
+                <button
+                  type="button"
+                  class="item-btn item-btn--edit"
+                  @click="openEditModal(item)"
+                >
+                  Edit
+                </button>
+                <button
+                  type="button"
+                  class="item-btn item-btn--danger"
+                  @click="askDeleteItem(item)"
+                >
+                  Hapus
+                </button>
+              </template>
+            </div>
+          </div>
         </div>
-      </article>
+      </section>
     </div>
 
     <!-- Pagination -->
@@ -805,7 +981,7 @@ onBeforeUnmount(() => {
             <h2>
               {{
                 editingItem
-                  ? 'Edit Item Publikasi / Dokumentasi'
+                  ? 'Edit Publikasi / Dokumentasi'
                   : 'Tambah Publikasi / Dokumentasi'
               }}
             </h2>
@@ -1031,11 +1207,12 @@ onBeforeUnmount(() => {
   margin: 6px 0 0;
   color: #5B7F70;
   font-size: 13px;
+  line-height: 1.5;
 }
 
 .summary-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 14px;
 }
 
@@ -1047,6 +1224,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .summary-card span {
@@ -1082,6 +1260,7 @@ onBeforeUnmount(() => {
   border-radius: 9px;
   background: #ffffff;
   color: #5B7F70;
+  min-width: 0;
 }
 
 .search-box:focus-within {
@@ -1095,10 +1274,18 @@ onBeforeUnmount(() => {
   font-size: 13px;
   color: #1F3B30;
   width: 100%;
+  min-width: 0;
 }
 
 .search-box input:focus {
   outline: none;
+}
+
+.filter-controls {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .input-control {
@@ -1109,41 +1296,207 @@ onBeforeUnmount(() => {
   color: #1F3B30;
   background: #ffffff;
   box-sizing: border-box;
+  max-width: 100%;
 }
 
-.gallery-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
-  gap: 16px;
+.modal-form .input-control {
+  width: 100%;
 }
 
-.pub-card {
+/* Grup per Program */
+.program-group-list {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.program-group-card {
   background: #ffffff;
   border: 1px solid #DFEDE5;
   border-radius: 14px;
-  padding: 16px;
+  padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  transition: box-shadow 0.18s ease, transform 0.18s ease;
+  gap: 14px;
+  min-width: 0;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.pub-card:hover {
-  box-shadow: 0 10px 24px rgba(22, 91, 70, 0.08);
-  transform: translateY(-2px);
+.program-group-card--collapsed {
+  padding: 15px 18px;
 }
 
-.card-top {
+.program-group-card--collapsed:hover {
+  border-color: #1B7F5C;
+  box-shadow: 0 6px 18px rgba(22, 91, 70, 0.06);
+}
+
+.group-header {
   display: flex;
+  align-items: flex-start;
   justify-content: space-between;
+  gap: 14px;
+}
+
+.group-toggle-area {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.chevron-icon {
+  flex: 0 0 auto;
+  width: 28px;
+  height: 28px;
+  margin-top: 1px;
+  border-radius: 7px;
+  background: #F4FAF7;
+  border: 1px solid #D3E6DC;
+  color: #486C5D;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.2s ease, background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.group-toggle-area:hover .chevron-icon {
+  border-color: #1B7F5C;
+  color: #1B7F5C;
+}
+
+.chevron-icon--open {
+  transform: rotate(90deg);
+  background: #E4F6EC;
+  border-color: transparent;
+  color: #0E6E50;
+}
+
+.group-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.group-title-row {
+  display: flex;
   align-items: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.group-title-row h2 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  color: #165B46;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.year-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #E4F6EC;
+  color: #0E6E50;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.count-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #EDF6F1;
+  border: 1px solid #D3E6DC;
+  color: #165B46;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.group-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  margin-top: 6px;
+  font-size: 12px;
+  color: #5B7F70;
+}
+
+.group-meta span + span::before {
+  content: '•';
+  margin-right: 10px;
+  color: #9BB8AB;
+}
+
+.group-header-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.btn-header-sm {
+  padding: 7px 12px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+/* Daftar Item Berkas di Dalam Kartu Program */
+.group-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding-top: 12px;
+  border-top: 1px solid #EAF3EE;
+}
+
+.pub-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 11px 14px;
+  border: 1px solid #E5F0EA;
+  border-radius: 10px;
+  background: #FBFDFC;
+  min-width: 0;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.pub-item-row:hover {
+  border-color: #BFE0CE;
+  background: #F5FBF8;
+}
+
+.pub-item-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.pub-item-badges {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
 }
 
 .badge {
   font-size: 10px;
   font-weight: 700;
-  padding: 4px 8px;
+  padding: 3px 8px;
   border-radius: 999px;
 }
 
@@ -1165,7 +1518,7 @@ onBeforeUnmount(() => {
 .source-pill {
   font-size: 10px;
   font-weight: 700;
-  padding: 3px 8px;
+  padding: 2px 7px;
   border-radius: 6px;
   flex-shrink: 0;
 }
@@ -1180,55 +1533,94 @@ onBeforeUnmount(() => {
   color: #3730A3;
 }
 
-.card-heading {
+.pub-item-text {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 3px;
+  min-width: 0;
 }
 
-.card-title {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 700;
-  color: #165B46;
-  line-height: 1.35;
-  word-break: break-word;
-}
-
-.card-item-label {
-  margin: 0;
-  font-size: 12.5px;
+.pub-item-title {
+  display: block;
+  font-size: 13.5px;
   font-weight: 600;
-  color: #1B7F5C;
-  line-height: 1.4;
+  color: #1F3B30;
+  line-height: 1.35;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.card-meta {
+.pub-item-sub {
   display: flex;
-  flex-direction: column;
-  gap: 4px;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  font-size: 11.5px;
+  color: #5B7F70;
+  min-width: 0;
+}
+
+.pub-item-source-text {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: #1B7F5C;
+  font-weight: 500;
+}
+
+.pub-item-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.item-btn {
+  padding: 6px 11px;
+  border-radius: 7px;
   font-size: 12px;
-  color: #536E63;
-  word-break: break-word;
+  font-weight: 600;
+  line-height: 1.25;
+  border: 1px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
 }
 
-.card-actions {
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: 1px solid #EEF5F1;
-  display: flex;
-  gap: 8px;
+.item-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
 }
 
-.card-admin-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 14px;
-  padding-top: 6px;
-  border-top: 1px dashed #E5F0EA;
+.item-btn--primary {
+  background: #1B7F5C;
+  color: #ffffff;
+}
+
+.item-btn--primary:hover:not(:disabled) {
+  background: #146649;
+}
+
+.item-btn--edit {
+  background: #EDF6F1;
+  color: #146649;
+}
+
+.item-btn--edit:hover {
+  background: #DFF3E8;
+  border-color: #9ED5B9;
+}
+
+.item-btn--danger {
+  background: #FEF2F2;
+  color: #B91C1C;
+}
+
+.item-btn--danger:hover {
+  background: #FEE2E2;
+  border-color: #FCA5A5;
 }
 
 .btn-primary {
@@ -1278,6 +1670,11 @@ onBeforeUnmount(() => {
   cursor: pointer;
 }
 
+.btn-outline:hover:not(:disabled) {
+  background: #F4FAF7;
+  border-color: #9ED5B9;
+}
+
 .btn-outline:disabled {
   opacity: 0.5;
   cursor: not-allowed;
@@ -1286,7 +1683,6 @@ onBeforeUnmount(() => {
 .btn-sm {
   padding: 7px 12px;
   font-size: 12px;
-  flex: 1;
 }
 
 .state-box {
@@ -1325,10 +1721,6 @@ onBeforeUnmount(() => {
   font-size: 13px;
   color: #165B46;
   flex-wrap: wrap;
-}
-
-.pagination-bar .btn-sm {
-  flex: 0 0 auto;
 }
 
 .alert {
@@ -1425,6 +1817,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  min-width: 0;
 }
 
 .form-group label {
@@ -1570,10 +1963,6 @@ onBeforeUnmount(() => {
   cursor: not-allowed;
 }
 
-.link-btn--danger {
-  color: #B91C1C;
-}
-
 .modal-footer {
   display: flex;
   justify-content: flex-end;
@@ -1581,14 +1970,120 @@ onBeforeUnmount(() => {
   margin-top: 6px;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 900px) {
+  .summary-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 768px) {
   .filter-card {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .search-box {
+    flex: none;
+    width: 100%;
+  }
+
+  .filter-controls {
     display: grid;
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    width: 100%;
+  }
+
+  .filter-controls .input-control,
+  .filter-controls .btn-secondary {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .program-group-card,
+  .program-group-card--collapsed {
+    padding: 14px;
+  }
+
+  .group-header {
+    flex-direction: column;
+    gap: 12px;
+  }
+
+  .group-toggle-area {
+    width: 100%;
+  }
+
+  .group-header-actions {
+    width: 100%;
+  }
+
+  .group-header-actions .btn-header-sm {
+    flex: 1;
+    text-align: center;
+  }
+
+  .pub-item-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+    padding: 12px;
+  }
+
+  .pub-item-source-text {
+    max-width: 180px;
+  }
+
+  .pub-item-actions {
+    width: 100%;
+    display: flex;
+  }
+
+  .item-btn--primary {
+    flex: 1.4;
+    text-align: center;
+  }
+
+  .item-btn--edit,
+  .item-btn--danger {
+    flex: 1;
+    text-align: center;
+  }
+}
+
+@media (max-width: 640px) {
+  .page-header .btn-primary {
+    width: 100%;
+  }
+
+  .summary-grid {
+    gap: 10px;
+  }
+
+  .summary-card {
+    padding: 12px 14px;
+  }
+
+  .summary-card strong {
+    font-size: 22px;
   }
 
   .mode-tabs {
     flex-direction: column;
+  }
+
+  .modal-backdrop {
+    padding: 10px;
+  }
+
+  .modal-card {
+    padding: 16px;
+    max-height: calc(100vh - 20px);
+  }
+
+  .modal-footer .btn-secondary,
+  .modal-footer .btn-primary {
+    flex: 1;
   }
 }
 </style>

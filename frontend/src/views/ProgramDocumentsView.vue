@@ -34,7 +34,6 @@ const categories = [
   { value: 'CEREMONY', label: 'Ceremony' },
   { value: 'MONITORING_TAHUN_INI', label: 'Monitoring Tahun Ini' },
   { value: 'PENGUKURAN', label: 'Pengukuran' },
-  { value: 'MONITORING_TAHUN_BERIKUTNYA', label: 'Monitoring Tahun Berikutnya' },
 ];
 
 const showAddItem = ref(false);
