@@ -24,16 +24,31 @@ const grouped = computed(() => {
   return groups;
 });
 
+function getItemCount(doc) {
+  if (Array.isArray(doc?.items) && doc.items.length > 0) {
+    return doc.items.length;
+  }
+  return doc?.status === 'TERSEDIA' ? 1 : 0;
+}
+
 const totalTersedia = computed(
   () => documents.value.filter((d) => d.status === 'TERSEDIA').length,
 );
 const totalDokumen = computed(() => documents.value.length);
+const totalLampiran = computed(() =>
+  documents.value.reduce((sum, doc) => sum + getItemCount(doc), 0),
+);
 </script>
 
 <template>
   <div class="tab-content">
     <div class="summary-bar">
-      <span class="summary-text">{{ totalTersedia }} / {{ totalDokumen }} dokumen tersedia</span>
+      <span class="summary-text">
+        {{ totalTersedia }} / {{ totalDokumen }} dokumen tersedia
+        <span v-if="totalLampiran > totalTersedia" class="summary-sub">
+          · {{ totalLampiran }} total file/link
+        </span>
+      </span>
       <div class="progress-track">
         <div
           class="progress-fill"
@@ -51,8 +66,16 @@ const totalDokumen = computed(() => documents.value.length);
       <ul class="doc-list">
         <li v-for="(doc, index) in docs" :key="doc.id ?? `${kategori}-${index}`" class="doc-item">
           <span class="doc-name">{{ doc.documentType?.namaDokumen || '-' }}</span>
-          <span class="doc-status" :class="doc.status === 'TERSEDIA' ? 'status--ok' : 'status--missing'">
-            {{ doc.status === 'TERSEDIA' ? 'Tersedia' : 'Belum Ada' }}
+          <span class="doc-status-wrap">
+            <span
+              v-if="doc.status === 'TERSEDIA' && getItemCount(doc) > 1"
+              class="item-count-badge"
+            >
+              {{ getItemCount(doc) }} item
+            </span>
+            <span class="doc-status" :class="doc.status === 'TERSEDIA' ? 'status--ok' : 'status--missing'">
+              {{ doc.status === 'TERSEDIA' ? 'Tersedia' : 'Belum Ada' }}
+            </span>
           </span>
         </li>
       </ul>
@@ -85,6 +108,11 @@ const totalDokumen = computed(() => documents.value.length);
 
 .summary-text {
   white-space: nowrap;
+}
+
+.summary-sub {
+  font-weight: 500;
+  color: var(--color-ink-500);
 }
 
 .progress-track {
@@ -130,6 +158,23 @@ const totalDokumen = computed(() => documents.value.length);
 .doc-name {
   min-width: 0;
   word-break: break-word;
+}
+
+.doc-status-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.item-count-badge {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--color-primary-50, #f0f9ff);
+  color: var(--color-primary-700, #0d68ad);
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
 }
 
 .doc-status {

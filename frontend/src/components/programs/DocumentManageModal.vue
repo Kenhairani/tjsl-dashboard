@@ -6,24 +6,66 @@ import documentService from '../../services/document.service';
 const props = defineProps({
   show: { type: Boolean, default: false },
   document: { type: Object, default: null },
+  editingItem: { type: Object, default: null },
+  mode: {
+    type: String,
+    default: 'add-item', // 'add-item' | 'edit-item' | 'replace-legacy'
+  },
   programId: { type: [String, Number], required: true },
 });
 
 const emit = defineEmits(['close', 'saved']);
 const toast = useToast();
 
-const mode = ref('file');
+const sourceMode = ref('file'); // 'file' | 'link'
+const judul = ref('');
 const selectedFile = ref(null);
 const linkUrl = ref('');
 const isDragging = ref(false);
 const isSubmitting = ref(false);
 const uploadProgress = ref(0);
 
-const isReplaceMode = computed(() => props.document?.status === 'TERSEDIA');
 const maxSizeMb = 10;
 
+const isEditItemMode = computed(
+  () => props.mode === 'edit-item' && Boolean(props.editingItem),
+);
+const isReplaceLegacyMode = computed(() => props.mode === 'replace-legacy');
+const isMultiItemMode = computed(() => !isReplaceLegacyMode.value);
+
+const modalTitle = computed(() => {
+  if (isEditItemMode.value) return 'Edit Lampiran Dokumen';
+  if (isReplaceLegacyMode.value) return 'Ganti Dokumen';
+  if (props.document?.status === 'TERSEDIA') return 'Tambah File / Link Dokumen';
+  return 'Upload Dokumen';
+});
+
+const submitLabel = computed(() => {
+  if (isSubmitting.value) return 'Menyimpan...';
+  if (isEditItemMode.value) return 'Simpan Perubahan';
+  if (isReplaceLegacyMode.value) return 'Ganti Dokumen';
+  return 'Simpan';
+});
+
+const currentFileName = computed(() => {
+  if (isEditItemMode.value && props.editingItem?.sourceType === 'FILE') {
+    return formatStoredFilename(props.editingItem.filePath);
+  }
+  if (isReplaceLegacyMode.value && props.document?.sourceType === 'FILE') {
+    return formatStoredFilename(props.document.filePath);
+  }
+  return '';
+});
+
+function formatStoredFilename(filePath) {
+  if (!filePath) return '';
+  const base = String(filePath).split(/[\\/]/).pop() || filePath;
+  return base.replace(/^\d+-[a-f0-9]+-/i, '') || base;
+}
+
 function resetState() {
-  mode.value = 'file';
+  sourceMode.value = 'file';
+  judul.value = '';
   selectedFile.value = null;
   linkUrl.value = '';
   isDragging.value = false;
@@ -31,20 +73,44 @@ function resetState() {
 }
 
 watch(
-  () => [props.show, props.document],
-  ([isOpen, doc]) => {
+  () => [props.show, props.document, props.editingItem, props.mode],
+  ([isOpen, doc, item, modalMode]) => {
     if (!isOpen) {
       resetState();
       return;
     }
 
     resetState();
-    if (doc?.status === 'TERSEDIA' && doc?.sourceType !== 'FILE' && doc?.externalUrl) {
-      mode.value = 'link';
+
+    if (modalMode === 'edit-item' && item) {
+      judul.value = item.judul || '';
+      if (item.sourceType === 'LINK') {
+        sourceMode.value = 'link';
+        linkUrl.value = item.externalUrl || '';
+      } else {
+        sourceMode.value = 'file';
+      }
+      return;
+    }
+
+    if (
+      modalMode === 'replace-legacy' &&
+      doc?.status === 'TERSEDIA' &&
+      doc?.sourceType === 'LINK' &&
+      doc?.externalUrl
+    ) {
+      sourceMode.value = 'link';
       linkUrl.value = doc.externalUrl;
     }
   },
+  { immediate: true },
 );
+
+function setSourceMode(nextMode) {
+  if (isSubmitting.value || sourceMode.value === nextMode) return;
+  sourceMode.value = nextMode;
+  isDragging.value = false;
+}
 
 function handleClose() {
   if (isSubmitting.value) return;
@@ -63,10 +129,16 @@ function handleDragOver() {
   isDragging.value = true;
 }
 
+function handleDragLeave(event) {
+  if (!event.currentTarget?.contains(event.relatedTarget)) {
+    isDragging.value = false;
+  }
+}
+
 function handleDrop(event) {
   isDragging.value = false;
   if (isSubmitting.value) return;
-  const file = event.dataTransfer.files?.[0];
+  const file = event.dataTransfer?.files?.[0];
   if (file) validateAndSetFile(file);
 }
 
@@ -102,13 +174,23 @@ function isValidHttpUrl(rawUrl) {
 async function handleSubmit() {
   if (isSubmitting.value || !props.document) return;
 
-  if (mode.value === 'file' && !selectedFile.value) {
-    toast.error('Pilih file terlebih dahulu');
+  const trimmedJudul = judul.value.trim();
+  const trimmedUrl = linkUrl.value.trim();
+
+  if (isMultiItemMode.value && trimmedJudul.length > 200) {
+    toast.error('Judul/keterangan maksimal 200 karakter');
     return;
   }
 
-  const trimmedUrl = linkUrl.value.trim();
-  if (mode.value === 'link') {
+  if (sourceMode.value === 'file') {
+    const canKeepExistingFile =
+      isEditItemMode.value && props.editingItem?.sourceType === 'FILE';
+
+    if (!selectedFile.value && !canKeepExistingFile) {
+      toast.error('Pilih file terlebih dahulu');
+      return;
+    }
+  } else {
     if (!trimmedUrl) {
       toast.error('Link tidak boleh kosong');
       return;
@@ -117,32 +199,91 @@ async function handleSubmit() {
       toast.error('Format link tidak valid. Gunakan URL lengkap dengan http:// atau https://');
       return;
     }
+    if (trimmedUrl.length > 2000) {
+      toast.error('Link terlalu panjang (maksimal 2000 karakter)');
+      return;
+    }
   }
 
   isSubmitting.value = true;
   uploadProgress.value = 0;
 
+  const onProgress = (pct) => {
+    uploadProgress.value = pct;
+  };
+
   try {
-    if (mode.value === 'file') {
-      const onProgress = (pct) => { uploadProgress.value = pct; };
-      if (isReplaceMode.value) {
-        await documentService.replaceWithFile(props.document.id, selectedFile.value, onProgress);
+    if (isEditItemMode.value) {
+      if (sourceMode.value === 'file') {
+        if (selectedFile.value) {
+          await documentService.updateItemFile(
+            props.editingItem.id,
+            selectedFile.value,
+            trimmedJudul,
+            onProgress,
+          );
+        } else {
+          await documentService.updateItemJudul(props.editingItem.id, trimmedJudul);
+        }
       } else {
-        await documentService.uploadFile(props.programId, props.document.documentTypeId, selectedFile.value, onProgress);
+        await documentService.updateItemLink(
+          props.editingItem.id,
+          trimmedUrl,
+          trimmedJudul,
+        );
       }
-    } else if (isReplaceMode.value) {
-      await documentService.replaceWithLink(props.document.id, trimmedUrl);
+
+      toast.success('Lampiran dokumen berhasil diperbarui');
+    } else if (isReplaceLegacyMode.value) {
+      if (sourceMode.value === 'file') {
+        await documentService.replaceWithFile(
+          props.document.id,
+          selectedFile.value,
+          onProgress,
+        );
+      } else {
+        await documentService.replaceWithLink(props.document.id, trimmedUrl);
+      }
+
+      toast.success(
+        `Dokumen "${props.document.documentType?.namaDokumen || 'Dokumen'}" berhasil diganti`,
+      );
     } else {
-      await documentService.uploadLink(props.programId, props.document.documentTypeId, trimmedUrl);
+      if (sourceMode.value === 'file') {
+        await documentService.addItemFile(
+          props.document.id,
+          selectedFile.value,
+          trimmedJudul,
+          onProgress,
+        );
+      } else {
+        await documentService.addItemLink(
+          props.document.id,
+          trimmedUrl,
+          trimmedJudul,
+        );
+      }
+
+      toast.success(
+        `Lampiran pada "${props.document.documentType?.namaDokumen || 'Dokumen'}" berhasil ditambahkan`,
+      );
     }
 
-    toast.success(`Dokumen "${props.document.documentType?.namaDokumen || 'Dokumen'}" berhasil disimpan`);
     resetState();
     emit('saved');
   } catch (err) {
-    toast.error(err.response?.data?.message || 'Gagal menyimpan dokumen');
+    const firstFieldError =
+      err.response?.data?.errors?.[0]?.message ||
+      err.response?.data?.data?.[0]?.message;
+
+    toast.error(
+      firstFieldError ||
+        err.response?.data?.message ||
+        'Gagal menyimpan dokumen',
+    );
   } finally {
     isSubmitting.value = false;
+    uploadProgress.value = 0;
   }
 }
 </script>
@@ -150,44 +291,81 @@ async function handleSubmit() {
 <template>
   <Teleport to="body">
     <div v-if="show && document" class="overlay" @click.self="handleClose">
-      <div class="modal" role="dialog" aria-modal="true">
+      <form class="modal" role="dialog" aria-modal="true" @submit.prevent="handleSubmit">
         <div class="modal-header">
-          <h3>{{ isReplaceMode ? 'Ganti Dokumen' : 'Upload Dokumen' }}</h3>
-          <span class="doc-name">{{ document.documentType?.namaDokumen }}</span>
+          <div>
+            <h3>{{ modalTitle }}</h3>
+            <span class="doc-name">{{ document.documentType?.namaDokumen }}</span>
+          </div>
+
+          <button
+            type="button"
+            class="close-btn"
+            aria-label="Tutup"
+            :disabled="isSubmitting"
+            @click="handleClose"
+          >
+            ×
+          </button>
         </div>
+
+        <label v-if="isMultiItemMode" class="field">
+          <span class="field-label">
+            Judul / Keterangan Lampiran
+          </span>
+          <input
+            v-model="judul"
+            type="text"
+            maxlength="200"
+            placeholder="Contoh: Foto Kegiatan Hari 1, Berita Media, Link Drive..."
+            :disabled="isSubmitting"
+          />
+        </label>
 
         <div class="mode-toggle">
           <button
             type="button"
             class="toggle-btn"
-            :class="{ active: mode === 'file' }"
+            :class="{ active: sourceMode === 'file' }"
             :disabled="isSubmitting"
-            @click="mode = 'file'"
+            @click="setSourceMode('file')"
           >
             Upload File
           </button>
           <button
             type="button"
             class="toggle-btn"
-            :class="{ active: mode === 'link' }"
+            :class="{ active: sourceMode === 'link' }"
             :disabled="isSubmitting"
-            @click="mode = 'link'"
+            @click="setSourceMode('link')"
           >
             Upload Link
           </button>
         </div>
 
-        <div v-if="mode === 'file'" class="file-mode">
+        <div v-if="sourceMode === 'file'" class="file-mode">
+          <p v-if="currentFileName && !selectedFile" class="current-file-note">
+            File saat ini: <strong>{{ currentFileName }}</strong>
+            <span v-if="isEditItemMode">
+              (biarkan kosong jika hanya ingin mengubah judul)
+            </span>
+          </p>
+
           <div
             class="dropzone"
             :class="{ dragging: isDragging, disabled: isSubmitting }"
             @dragover.prevent="handleDragOver"
-            @dragleave.prevent="isDragging = false"
+            @dragleave.prevent="handleDragLeave"
             @drop.prevent="handleDrop"
           >
             <template v-if="selectedFile">
               <p class="file-selected">{{ selectedFile.name }}</p>
-              <button type="button" class="link-btn" :disabled="isSubmitting" @click="selectedFile = null">
+              <button
+                type="button"
+                class="link-btn"
+                :disabled="isSubmitting"
+                @click="selectedFile = null"
+              >
                 Ganti file
               </button>
             </template>
@@ -207,8 +385,11 @@ async function handleSubmit() {
             </template>
           </div>
 
-          <div v-if="isSubmitting && uploadProgress > 0" class="progress-track">
-            <div class="progress-fill" :style="{ width: `${uploadProgress}%` }"></div>
+          <div v-if="isSubmitting && uploadProgress > 0" class="progress-wrap">
+            <div class="progress-track">
+              <div class="progress-fill" :style="{ width: `${uploadProgress}%` }"></div>
+            </div>
+            <span class="progress-text">Mengunggah {{ uploadProgress }}%</span>
           </div>
         </div>
 
@@ -226,12 +407,19 @@ async function handleSubmit() {
         </div>
 
         <div class="modal-actions">
-          <button type="button" class="btn-secondary" :disabled="isSubmitting" @click="handleClose">Batal</button>
-          <button type="button" class="btn-primary" :disabled="isSubmitting" @click="handleSubmit">
-            {{ isSubmitting ? 'Menyimpan...' : 'Simpan' }}
+          <button
+            type="button"
+            class="btn-secondary"
+            :disabled="isSubmitting"
+            @click="handleClose"
+          >
+            Batal
+          </button>
+          <button type="submit" class="btn-primary" :disabled="isSubmitting">
+            {{ submitLabel }}
           </button>
         </div>
-      </div>
+      </form>
     </div>
   </Teleport>
 </template>
@@ -252,21 +440,57 @@ async function handleSubmit() {
   background: var(--color-surface);
   border-radius: var(--radius-lg);
   padding: var(--space-6);
-  max-width: 460px;
+  max-width: 480px;
   width: 100%;
+  max-height: calc(100vh - 32px);
+  overflow-y: auto;
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
+  box-sizing: border-box;
+}
+
+.modal-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--space-3);
 }
 
 .modal-header h3 {
+  margin: 0;
   font-size: var(--text-lg);
 }
 
 .doc-name {
+  display: block;
+  margin-top: 4px;
   font-size: var(--text-sm);
   color: var(--color-ink-500);
+  word-break: break-word;
+}
+
+.close-btn {
+  flex: 0 0 auto;
+  width: 32px;
+  height: 32px;
+  border: none;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-ink-500);
+  font-size: 24px;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.close-btn:hover:not(:disabled) {
+  background: var(--color-ink-100);
+}
+
+.close-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 .mode-toggle {
@@ -295,6 +519,14 @@ async function handleSubmit() {
 .toggle-btn:disabled {
   opacity: 0.6;
   cursor: not-allowed;
+}
+
+.current-file-note {
+  margin: 0 0 var(--space-2);
+  font-size: var(--text-xs);
+  color: var(--color-ink-600, #475569);
+  line-height: 1.45;
+  word-break: break-word;
 }
 
 .dropzone {
@@ -364,18 +596,30 @@ async function handleSubmit() {
   cursor: not-allowed;
 }
 
+.progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-top: var(--space-2);
+}
+
 .progress-track {
   height: 6px;
   background: var(--color-ink-100);
   border-radius: 999px;
   overflow: hidden;
-  margin-top: var(--space-2);
 }
 
 .progress-fill {
   height: 100%;
   background: var(--color-primary-600);
   transition: width 0.2s ease;
+}
+
+.progress-text {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-ink-600, #475569);
 }
 
 .field {
@@ -391,10 +635,17 @@ async function handleSubmit() {
 }
 
 .field input {
+  width: 100%;
+  box-sizing: border-box;
   padding: var(--space-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-sm);
   font-size: var(--text-sm);
+}
+
+.field input:focus {
+  outline: none;
+  border-color: var(--color-primary-600);
 }
 
 .modal-actions {

@@ -1,5 +1,5 @@
 <script setup>
-import { reactive, watch, ref } from 'vue';
+import { computed, reactive, ref, watch } from 'vue';
 import { useToast } from '../../composables/useToast';
 import monitoringService from '../../services/monitoring.service';
 
@@ -13,24 +13,151 @@ const props = defineProps({
 const emit = defineEmits(['close', 'saved']);
 const toast = useToast();
 
+const MAX_FILE_SIZE_MB = 10;
+const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
+
+const GENERAL_ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,.doc,.docx,.xls,.xlsx';
+const KEUANGAN_ACCEPT = '.pdf,.jpg,.jpeg,.png,.webp,.xls,.xlsx';
+
+const GENERAL_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/msword',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
+
+const KEUANGAN_MIME_TYPES = new Set([
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+  'application/vnd.ms-excel',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+]);
+
+const PERIODE_GROUPS = Array.from({ length: 5 }, (_, yearIdx) => {
+  const tahun = yearIdx + 1;
+  return {
+    label: `Keberlanjutan Tahun ke-${tahun} (Per 3 Bulan)`,
+    options: Array.from({ length: 4 }, (_, twIdx) => {
+      const tw = twIdx + 1;
+      const startMonth = yearIdx * 12 + twIdx * 3 + 1;
+      const endMonth = startMonth + 2;
+      return {
+        value: `TAHUN_${tahun}_TW_${tw}`,
+        label: `Tahun ke-${tahun} · Triwulan ${tw} (Bulan ${startMonth}–${endMonth})`,
+      };
+    }),
+  };
+});
+
+const VALID_PERIODES = new Set(
+  PERIODE_GROUPS.flatMap((group) => group.options.map((opt) => opt.value)),
+);
+
 const isSubmitting = ref(false);
+const openingFileField = ref('');
+
+const outcomeInputRef = ref(null);
+const keuanganInputRef = ref(null);
+const pendukungInputRef = ref(null);
 
 const form = reactive({
   periode: 'TAHUN_1_TW_1',
   tanggalMonitoring: '',
-  hasilMonitoring: '',
-  catatan: '',
+  statusKeberlanjutan: '',
+  output: '',
+  outcome: '',
+  fileOutcome: null,
+  omset: '',
+  catatanKeuangan: '',
+  fileKeuangan: null,
+  kendala: '',
   tindakLanjut: '',
+  dokumenPendukungType: 'FILE',
+  dokumenPendukungFile: null,
   dokumenPendukung: '',
 });
 
+const existingFiles = reactive({
+  outcome: '',
+  keuangan: '',
+  pendukung: '',
+});
+
+const removeFlags = reactive({
+  fileOutcome: false,
+  fileKeuangan: false,
+  dokumenPendukung: false,
+});
+
+const omsetPreview = computed(() => {
+  const raw = String(form.omset ?? '').trim();
+  if (!raw) return '';
+  const num = Number(raw);
+  if (!Number.isFinite(num) || num < 0) return '';
+  return new Intl.NumberFormat('id-ID', {
+    style: 'currency',
+    currency: 'IDR',
+    maximumFractionDigits: 0,
+  }).format(num);
+});
+
+function formatStoredFilename(filePath) {
+  if (!filePath) return '';
+  const base = String(filePath).split(/[\\/]/).pop() || filePath;
+  return base.replace(/^\d+-[a-f0-9]+-/i, '') || base;
+}
+
+function formatFileSize(bytes) {
+  if (!bytes && bytes !== 0) return '';
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function clearFileInputElement(inputRef) {
+  if (inputRef?.value) {
+    inputRef.value.value = '';
+  }
+}
+
+function resolveDefaultPeriode(value) {
+  const cleaned = String(value || '').trim();
+  return VALID_PERIODES.has(cleaned) ? cleaned : 'TAHUN_1_TW_1';
+}
+
 function resetForm() {
-  form.periode = props.defaultPeriode || 'TAHUN_1_TW_1';
+  form.periode = resolveDefaultPeriode(props.defaultPeriode);
   form.tanggalMonitoring = '';
-  form.hasilMonitoring = '';
-  form.catatan = '';
+  form.statusKeberlanjutan = '';
+  form.output = '';
+  form.outcome = '';
+  form.fileOutcome = null;
+  form.omset = '';
+  form.catatanKeuangan = '';
+  form.fileKeuangan = null;
+  form.kendala = '';
   form.tindakLanjut = '';
+  form.dokumenPendukungType = 'FILE';
+  form.dokumenPendukungFile = null;
   form.dokumenPendukung = '';
+
+  existingFiles.outcome = '';
+  existingFiles.keuangan = '';
+  existingFiles.pendukung = '';
+
+  removeFlags.fileOutcome = false;
+  removeFlags.fileKeuangan = false;
+  removeFlags.dokumenPendukung = false;
+
+  clearFileInputElement(outcomeInputRef);
+  clearFileInputElement(keuanganInputRef);
+  clearFileInputElement(pendukungInputRef);
 }
 
 function isValidHttpUrl(rawUrl) {
@@ -42,24 +169,119 @@ function isValidHttpUrl(rawUrl) {
   }
 }
 
+function handleFileChange(slot, event) {
+  const file = event.target.files?.[0];
+  if (!file) return;
+
+  const isKeuangan = slot === 'keuangan';
+  const allowedMimes = isKeuangan ? KEUANGAN_MIME_TYPES : GENERAL_MIME_TYPES;
+
+  if (file.type && !allowedMimes.has(file.type)) {
+    toast.error(
+      isKeuangan
+        ? 'File laporan keuangan hanya mendukung PDF, gambar (JPG/PNG/WEBP), atau Excel.'
+        : 'Tipe file tidak didukung. Gunakan PDF, gambar (JPG/PNG/WEBP), Word, atau Excel.',
+    );
+    event.target.value = '';
+    return;
+  }
+
+  if (file.size > MAX_FILE_SIZE_BYTES) {
+    toast.error(`Ukuran file terlalu besar. Maksimal ${MAX_FILE_SIZE_MB} MB per file.`);
+    event.target.value = '';
+    return;
+  }
+
+  if (slot === 'outcome') {
+    form.fileOutcome = file;
+    removeFlags.fileOutcome = false;
+  } else if (slot === 'keuangan') {
+    form.fileKeuangan = file;
+    removeFlags.fileKeuangan = false;
+  } else if (slot === 'pendukung') {
+    form.dokumenPendukungType = 'FILE';
+    form.dokumenPendukungFile = file;
+    removeFlags.dokumenPendukung = false;
+  }
+}
+
+function clearSelectedFile(slot) {
+  if (slot === 'outcome') {
+    form.fileOutcome = null;
+    clearFileInputElement(outcomeInputRef);
+  } else if (slot === 'keuangan') {
+    form.fileKeuangan = null;
+    clearFileInputElement(keuanganInputRef);
+  } else if (slot === 'pendukung') {
+    form.dokumenPendukungFile = null;
+    clearFileInputElement(pendukungInputRef);
+  }
+}
+
+function toggleRemoveExistingFile(slot) {
+  if (slot === 'outcome') {
+    removeFlags.fileOutcome = !removeFlags.fileOutcome;
+  } else if (slot === 'keuangan') {
+    removeFlags.fileKeuangan = !removeFlags.fileKeuangan;
+  } else if (slot === 'pendukung') {
+    removeFlags.dokumenPendukung = !removeFlags.dokumenPendukung;
+  }
+}
+
+function setPendukungMode(mode) {
+  if (isSubmitting.value || form.dokumenPendukungType === mode) return;
+  form.dokumenPendukungType = mode;
+  removeFlags.dokumenPendukung = false;
+}
+
+async function openExistingFile(field) {
+  if (!props.editingItem?.id || openingFileField.value) return;
+  openingFileField.value = field;
+
+  try {
+    const response = await monitoringService.getMonitoringFile(props.editingItem.id, field);
+    const blob = response.data instanceof Blob ? response.data : new Blob([response.data]);
+    const url = URL.createObjectURL(blob);
+    window.open(url, '_blank', 'noopener');
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    toast.error(err.response?.data?.message || 'Gagal membuka file lampiran');
+  } finally {
+    openingFileField.value = '';
+  }
+}
+
 watch(
   [() => props.editingItem, () => props.show, () => props.defaultPeriode],
   ([item, isOpen]) => {
     if (!isOpen) return;
 
-    if (!item) {
-      resetForm();
-      return;
-    }
+    resetForm();
+    if (!item) return;
 
-    form.periode = item.periode || 'TAHUN_1_TW_1';
+    form.periode = resolveDefaultPeriode(item.periode);
     form.tanggalMonitoring = item.tanggalMonitoring
       ? String(item.tanggalMonitoring).slice(0, 10)
       : '';
-    form.hasilMonitoring = item.hasilMonitoring || '';
-    form.catatan = item.catatan || '';
+    form.statusKeberlanjutan = item.statusKeberlanjutan || '';
+    form.output = item.output || '';
+    form.outcome = item.outcome || '';
+    form.omset = item.omset !== null && item.omset !== undefined ? String(item.omset) : '';
+    form.catatanKeuangan = item.catatanKeuangan || '';
+    form.kendala = item.kendala || '';
     form.tindakLanjut = item.tindakLanjut || '';
-    form.dokumenPendukung = item.dokumenPendukung || '';
+
+    existingFiles.outcome = item.fileOutcome || '';
+    existingFiles.keuangan = item.fileKeuangan || '';
+    existingFiles.pendukung = item.dokumenPendukungFile || '';
+
+    if (item.dokumenPendukungType === 'LINK' || (!item.dokumenPendukungFile && item.dokumenPendukung)) {
+      form.dokumenPendukungType = 'LINK';
+      form.dokumenPendukung = item.dokumenPendukung || '';
+    } else {
+      form.dokumenPendukungType = 'FILE';
+      form.dokumenPendukung = '';
+    }
   },
   { immediate: true },
 );
@@ -67,7 +289,8 @@ watch(
 async function handleSubmit() {
   if (isSubmitting.value) return;
 
-  if (!form.periode) {
+  const selectedPeriode = String(form.periode || '').trim();
+  if (!selectedPeriode) {
     toast.error('Periode monitoring wajib dipilih');
     return;
   }
@@ -77,40 +300,102 @@ async function handleSubmit() {
     return;
   }
 
-  if (!form.hasilMonitoring.trim()) {
-    toast.error('Hasil monitoring wajib diisi');
+  const trimmedStatus = form.statusKeberlanjutan.trim();
+  if (!trimmedStatus) {
+    toast.error('Status keberlanjutan wajib diisi');
+    return;
+  }
+  if (trimmedStatus.length > 200) {
+    toast.error('Status keberlanjutan maksimal 200 karakter');
     return;
   }
 
-  const trimmedDocUrl = form.dokumenPendukung.trim();
-  if (trimmedDocUrl && !isValidHttpUrl(trimmedDocUrl)) {
-    toast.error('Format link dokumen pendukung tidak valid. Gunakan http:// atau https://');
+  const trimmedOutput = form.output.trim();
+  if (!trimmedOutput) {
+    toast.error('Output program wajib diisi');
     return;
+  }
+
+  const trimmedOutcome = form.outcome.trim();
+  if (!trimmedOutcome) {
+    toast.error('Outcome program wajib diisi');
+    return;
+  }
+
+  const rawOmset = String(form.omset ?? '').trim();
+  if (rawOmset !== '') {
+    const parsedOmset = Number(rawOmset);
+    if (!Number.isFinite(parsedOmset) || parsedOmset < 0) {
+      toast.error('Omset harus berupa angka valid dan tidak boleh negatif');
+      return;
+    }
+  }
+
+  const trimmedDocUrl = form.dokumenPendukung.trim();
+  if (form.dokumenPendukungType === 'LINK' && trimmedDocUrl) {
+    if (!isValidHttpUrl(trimmedDocUrl)) {
+      toast.error('Format link dokumen pendukung tidak valid. Gunakan http:// atau https://');
+      return;
+    }
+    if (trimmedDocUrl.length > 2000) {
+      toast.error('Link dokumen pendukung maksimal 2000 karakter');
+      return;
+    }
   }
 
   isSubmitting.value = true;
 
   try {
     const payload = {
-      periode: form.periode,
+      periode: selectedPeriode,
       tanggalMonitoring: form.tanggalMonitoring,
-      hasilMonitoring: form.hasilMonitoring.trim(),
-      catatan: form.catatan.trim(),
+      statusKeberlanjutan: trimmedStatus,
+      output: trimmedOutput,
+      outcome: trimmedOutcome,
+      omset: rawOmset,
+      catatanKeuangan: form.catatanKeuangan.trim(),
+      kendala: form.kendala.trim(),
       tindakLanjut: form.tindakLanjut.trim(),
-      dokumenPendukung: trimmedDocUrl,
     };
 
+    if (form.fileOutcome) {
+      payload.fileOutcome = form.fileOutcome;
+    } else if (props.editingItem && removeFlags.fileOutcome) {
+      payload.removeFileOutcome = true;
+    }
+
+    if (form.fileKeuangan) {
+      payload.fileKeuangan = form.fileKeuangan;
+    } else if (props.editingItem && removeFlags.fileKeuangan) {
+      payload.removeFileKeuangan = true;
+    }
+
+    if (props.editingItem && removeFlags.dokumenPendukung && !form.dokumenPendukungFile) {
+      payload.removeDokumenPendukung = true;
+    } else if (form.dokumenPendukungType === 'FILE') {
+      if (form.dokumenPendukungFile) {
+        payload.dokumenPendukungType = 'FILE';
+        payload.dokumenPendukungFile = form.dokumenPendukungFile;
+      } else if (props.editingItem && existingFiles.pendukung) {
+        payload.dokumenPendukungType = 'FILE';
+      } else if (props.editingItem) {
+        payload.dokumenPendukungType = '';
+      }
+    } else if (form.dokumenPendukungType === 'LINK') {
+      if (trimmedDocUrl) {
+        payload.dokumenPendukungType = 'LINK';
+        payload.dokumenPendukung = trimmedDocUrl;
+      } else if (props.editingItem) {
+        payload.dokumenPendukungType = 'LINK';
+        payload.dokumenPendukung = '';
+      }
+    }
+
     if (props.editingItem) {
-      await monitoringService.updateMonitoring(
-        props.editingItem.id,
-        payload,
-      );
+      await monitoringService.updateMonitoring(props.editingItem.id, payload);
       toast.success('Data monitoring berhasil diperbarui');
     } else {
-      await monitoringService.createMonitoring(
-        props.programId,
-        payload,
-      );
+      await monitoringService.createMonitoring(props.programId, payload);
       toast.success('Data monitoring berhasil ditambahkan');
     }
 
@@ -149,6 +434,7 @@ function handleClose() {
         class="monitoring-modal"
         role="dialog"
         aria-modal="true"
+        novalidate
         @submit.prevent="handleSubmit"
       >
         <div class="modal-header">
@@ -156,13 +442,13 @@ function handleClose() {
             <h3>
               {{
                 editingItem
-                  ? 'Edit Data Monitoring'
-                  : 'Tambah Data Monitoring'
+                  ? 'Edit Data Monitoring Keberlanjutan'
+                  : 'Tambah Data Monitoring Keberlanjutan'
               }}
             </h3>
 
             <p>
-              Catat perkembangan &amp; keberlanjutan program TJSL per 3 bulan (Triwulan)
+              Catat capaian, keuangan, dan keberlanjutan program TJSL hingga Tahun ke-5 (per Triwulan)
             </p>
           </div>
 
@@ -178,121 +464,416 @@ function handleClose() {
         </div>
 
         <div class="modal-body">
-          <div class="form-grid">
-            <label class="field">
-              <span class="field-label">
-                Periode Monitoring <span class="required">*</span>
-              </span>
+          <!-- Bagian 1: Informasi Dasar -->
+          <div class="form-section">
+            <h4 class="section-title">Informasi Periode &amp; Status</h4>
 
-              <select
-                v-model="form.periode"
-                :disabled="isSubmitting"
-              >
-                <optgroup label="Keberlanjutan Tahun ke-1 (Per 3 Bulan)">
-                  <option value="TAHUN_1_TW_1">
-                    Tahun ke-1 · Triwulan 1 (Bulan 1–3)
-                  </option>
-                  <option value="TAHUN_1_TW_2">
-                    Tahun ke-1 · Triwulan 2 (Bulan 4–6)
-                  </option>
-                  <option value="TAHUN_1_TW_3">
-                    Tahun ke-1 · Triwulan 3 (Bulan 7–9)
-                  </option>
-                  <option value="TAHUN_1_TW_4">
-                    Tahun ke-1 · Triwulan 4 (Bulan 10–12)
-                  </option>
-                </optgroup>
-                <optgroup label="Keberlanjutan Tahun ke-2 (Per 3 Bulan)">
-                  <option value="TAHUN_2_TW_1">
-                    Tahun ke-2 · Triwulan 1 (Bulan 13–15)
-                  </option>
-                  <option value="TAHUN_2_TW_2">
-                    Tahun ke-2 · Triwulan 2 (Bulan 16–18)
-                  </option>
-                  <option value="TAHUN_2_TW_3">
-                    Tahun ke-2 · Triwulan 3 (Bulan 19–21)
-                  </option>
-                  <option value="TAHUN_2_TW_4">
-                    Tahun ke-2 · Triwulan 4 (Bulan 22–24)
-                  </option>
-                </optgroup>
-                <optgroup label="Periode Umum">
-                  <option value="TAHUN_INI">
-                    Monitoring Tahun Ini
-                  </option>
-                  <option value="TAHUN_BERIKUTNYA">
-                    Monitoring Tahun Berikutnya
-                  </option>
-                </optgroup>
-              </select>
-            </label>
+            <div class="form-grid">
+              <label class="field">
+                <span class="field-label">
+                  Periode Monitoring <span class="required">*</span>
+                </span>
 
-            <label class="field">
-              <span class="field-label">
-                Tanggal Monitoring <span class="required">*</span>
-              </span>
+                <select v-model="form.periode" :disabled="isSubmitting">
+                  <optgroup
+                    v-for="group in PERIODE_GROUPS"
+                    :key="group.label"
+                    :label="group.label"
+                  >
+                    <option
+                      v-for="opt in group.options"
+                      :key="opt.value"
+                      :value="opt.value"
+                    >
+                      {{ opt.label }}
+                    </option>
+                  </optgroup>
+                </select>
+              </label>
 
-              <input
-                v-model="form.tanggalMonitoring"
-                type="date"
-                :disabled="isSubmitting"
-              />
-            </label>
+              <label class="field">
+                <span class="field-label">
+                  Tanggal Monitoring <span class="required">*</span>
+                </span>
 
-            <label class="field field--full">
-              <span class="field-label">
-                Hasil Monitoring <span class="required">*</span>
-              </span>
+                <input
+                  v-model="form.tanggalMonitoring"
+                  type="date"
+                  :disabled="isSubmitting"
+                />
+              </label>
 
-              <textarea
-                v-model="form.hasilMonitoring"
-                rows="3"
-                placeholder="Tuliskan kondisi &amp; hasil perkembangan program..."
-                :disabled="isSubmitting"
-              ></textarea>
-            </label>
+              <label class="field field--full">
+                <span class="field-label">
+                  Status Keberlanjutan <span class="required">*</span>
+                </span>
 
-            <label class="field field--full">
-              <span class="field-label">
-                Catatan
-                <span class="optional">(Opsional)</span>
-              </span>
+                <input
+                  v-model="form.statusKeberlanjutan"
+                  type="text"
+                  maxlength="200"
+                  placeholder="Contoh: Berjalan aktif, Berkembang mandiri, Perlu pendampingan..."
+                  :disabled="isSubmitting"
+                />
+              </label>
+            </div>
+          </div>
 
-              <textarea
-                v-model="form.catatan"
-                rows="3"
-                placeholder="Tuliskan kendala atau catatan lapangan jika ada..."
-                :disabled="isSubmitting"
-              ></textarea>
-            </label>
+          <!-- Bagian 2: Capaian Program -->
+          <div class="form-section">
+            <h4 class="section-title">Capaian Program (Output &amp; Outcome)</h4>
 
-            <label class="field field--full">
-              <span class="field-label">
-                Tindak Lanjut
-                <span class="optional">(Opsional)</span>
-              </span>
+            <div class="form-grid">
+              <label class="field field--full">
+                <span class="field-label">
+                  Output Program <span class="required">*</span>
+                </span>
 
-              <textarea
-                v-model="form.tindakLanjut"
-                rows="3"
-                placeholder="Tuliskan rencana tindak lanjut..."
-                :disabled="isSubmitting"
-              ></textarea>
-            </label>
+                <textarea
+                  v-model="form.output"
+                  rows="3"
+                  placeholder="Tuliskan hasil nyata/keluaran langsung dari program (misal jumlah sarana terpasang, produk dihasilkan, penerima dilatih)..."
+                  :disabled="isSubmitting"
+                ></textarea>
+              </label>
 
-            <label class="field field--full">
-              <span class="field-label">
-                Dokumen Pendukung
-                <span class="optional">(Opsional · Link Drive / Laporan)</span>
-              </span>
+              <label class="field field--full">
+                <span class="field-label">
+                  Outcome / Dampak Program <span class="required">*</span>
+                </span>
 
-              <input
-                v-model="form.dokumenPendukung"
-                type="url"
-                placeholder="https://..."
-                :disabled="isSubmitting"
-              />
-            </label>
+                <textarea
+                  v-model="form.outcome"
+                  rows="3"
+                  placeholder="Tuliskan dampak atau perubahan keberlanjutan yang dirasakan penerima manfaat..."
+                  :disabled="isSubmitting"
+                ></textarea>
+              </label>
+
+              <div class="field field--full">
+                <span class="field-label">
+                  File Laporan Output / Outcome
+                </span>
+
+                <div
+                  v-if="existingFiles.outcome && !form.fileOutcome"
+                  class="file-chip"
+                  :class="{ 'file-chip--removed': removeFlags.fileOutcome }"
+                >
+                  <div class="file-chip-info">
+                    <span class="file-chip-badge">Tersimpan</span>
+                    <span class="file-chip-name">
+                      {{ formatStoredFilename(existingFiles.outcome) }}
+                    </span>
+                  </div>
+                  <div class="file-chip-actions">
+                    <button
+                      v-if="!removeFlags.fileOutcome"
+                      type="button"
+                      class="chip-btn chip-btn--link"
+                      :disabled="isSubmitting || openingFileField === 'outcome'"
+                      @click="openExistingFile('outcome')"
+                    >
+                      {{ openingFileField === 'outcome' ? 'Membuka...' : 'Lihat' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="chip-btn"
+                      :class="removeFlags.fileOutcome ? 'chip-btn--link' : 'chip-btn--danger'"
+                      :disabled="isSubmitting"
+                      @click="toggleRemoveExistingFile('outcome')"
+                    >
+                      {{ removeFlags.fileOutcome ? 'Batalkan Hapus' : 'Hapus' }}
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="form.fileOutcome" class="file-chip file-chip--new">
+                  <div class="file-chip-info">
+                    <span class="file-chip-badge file-chip-badge--new">File Baru</span>
+                    <span class="file-chip-name">
+                      {{ form.fileOutcome.name }} ({{ formatFileSize(form.fileOutcome.size) }})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="chip-btn chip-btn--danger"
+                    :disabled="isSubmitting"
+                    @click="clearSelectedFile('outcome')"
+                  >
+                    Batal Pilih
+                  </button>
+                </div>
+
+                <input
+                  ref="outcomeInputRef"
+                  type="file"
+                  class="file-input"
+                  :accept="GENERAL_ACCEPT"
+                  :disabled="isSubmitting"
+                  @change="handleFileChange('outcome', $event)"
+                />
+
+                <span class="field-hint">
+                  Mendukung PDF, gambar (JPG/PNG/WEBP), Word, atau Excel · Maksimal {{ MAX_FILE_SIZE_MB }} MB
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bagian 3: Usaha & Keuangan -->
+          <div class="form-section">
+            <h4 class="section-title">Usaha &amp; Keuangan</h4>
+
+            <div class="form-grid">
+              <label class="field field--full">
+                <span class="field-label">
+                  Omset (Rp)
+                </span>
+
+                <input
+                  v-model="form.omset"
+                  type="number"
+                  min="0"
+                  step="any"
+                  inputmode="numeric"
+                  placeholder="Contoh: 15000000"
+                  :disabled="isSubmitting"
+                />
+
+                <span v-if="omsetPreview" class="field-hint">
+                  Terbaca: <strong>{{ omsetPreview }}</strong>
+                </span>
+                <span v-else class="field-hint">
+                  Isi angka tanpa titik atau koma.
+                </span>
+              </label>
+
+              <label class="field field--full">
+                <span class="field-label">
+                  Catatan Keuangan
+                </span>
+
+                <textarea
+                  v-model="form.catatanKeuangan"
+                  rows="3"
+                  placeholder="Tuliskan ringkasan kondisi kas, laba/rugi, modal bergulir, atau catatan keuangan mitra..."
+                  :disabled="isSubmitting"
+                ></textarea>
+              </label>
+
+              <div class="field field--full">
+                <span class="field-label">
+                  File Laporan Keuangan
+                </span>
+
+                <div
+                  v-if="existingFiles.keuangan && !form.fileKeuangan"
+                  class="file-chip"
+                  :class="{ 'file-chip--removed': removeFlags.fileKeuangan }"
+                >
+                  <div class="file-chip-info">
+                    <span class="file-chip-badge">Tersimpan</span>
+                    <span class="file-chip-name">
+                      {{ formatStoredFilename(existingFiles.keuangan) }}
+                    </span>
+                  </div>
+                  <div class="file-chip-actions">
+                    <button
+                      v-if="!removeFlags.fileKeuangan"
+                      type="button"
+                      class="chip-btn chip-btn--link"
+                      :disabled="isSubmitting || openingFileField === 'keuangan'"
+                      @click="openExistingFile('keuangan')"
+                    >
+                      {{ openingFileField === 'keuangan' ? 'Membuka...' : 'Lihat' }}
+                    </button>
+                    <button
+                      type="button"
+                      class="chip-btn"
+                      :class="removeFlags.fileKeuangan ? 'chip-btn--link' : 'chip-btn--danger'"
+                      :disabled="isSubmitting"
+                      @click="toggleRemoveExistingFile('keuangan')"
+                    >
+                      {{ removeFlags.fileKeuangan ? 'Batalkan Hapus' : 'Hapus' }}
+                    </button>
+                  </div>
+                </div>
+
+                <div v-if="form.fileKeuangan" class="file-chip file-chip--new">
+                  <div class="file-chip-info">
+                    <span class="file-chip-badge file-chip-badge--new">File Baru</span>
+                    <span class="file-chip-name">
+                      {{ form.fileKeuangan.name }} ({{ formatFileSize(form.fileKeuangan.size) }})
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    class="chip-btn chip-btn--danger"
+                    :disabled="isSubmitting"
+                    @click="clearSelectedFile('keuangan')"
+                  >
+                    Batal Pilih
+                  </button>
+                </div>
+
+                <input
+                  ref="keuanganInputRef"
+                  type="file"
+                  class="file-input"
+                  :accept="KEUANGAN_ACCEPT"
+                  :disabled="isSubmitting"
+                  @change="handleFileChange('keuangan', $event)"
+                />
+
+                <span class="field-hint">
+                  Mendukung PDF, gambar (JPG/PNG/WEBP), atau Excel · Maksimal {{ MAX_FILE_SIZE_MB }} MB
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <!-- Bagian 4: Evaluasi & Bukti Pendukung -->
+          <div class="form-section form-section--last">
+            <h4 class="section-title">Evaluasi &amp; Bukti Pendukung</h4>
+
+            <div class="form-grid">
+              <label class="field field--full">
+                <span class="field-label">
+                  Kendala di Lapangan
+                </span>
+
+                <textarea
+                  v-model="form.kendala"
+                  rows="3"
+                  placeholder="Tuliskan hambatan operasional, pemasaran, SDM, atau kendala lainnya..."
+                  :disabled="isSubmitting"
+                ></textarea>
+              </label>
+
+              <label class="field field--full">
+                <span class="field-label">
+                  Tindak Lanjut / Rekomendasi
+                </span>
+
+                <textarea
+                  v-model="form.tindakLanjut"
+                  rows="3"
+                  placeholder="Tuliskan rencana tindak lanjut, pendampingan, atau rekomendasi perbaikan..."
+                  :disabled="isSubmitting"
+                ></textarea>
+              </label>
+
+              <div class="field field--full">
+                <div class="pendukung-header">
+                  <span class="field-label">
+                    Dokumen / Foto Pendukung
+                  </span>
+
+                  <div class="mode-toggle" role="tablist" aria-label="Metode Dokumen Pendukung">
+                    <button
+                      type="button"
+                      role="tab"
+                      class="mode-btn"
+                      :class="{ 'mode-btn--active': form.dokumenPendukungType === 'FILE' }"
+                      :aria-selected="form.dokumenPendukungType === 'FILE'"
+                      :disabled="isSubmitting"
+                      @click="setPendukungMode('FILE')"
+                    >
+                      Upload File
+                    </button>
+                    <button
+                      type="button"
+                      role="tab"
+                      class="mode-btn"
+                      :class="{ 'mode-btn--active': form.dokumenPendukungType === 'LINK' }"
+                      :aria-selected="form.dokumenPendukungType === 'LINK'"
+                      :disabled="isSubmitting"
+                      @click="setPendukungMode('LINK')"
+                    >
+                      Link Eksternal
+                    </button>
+                  </div>
+                </div>
+
+                <template v-if="form.dokumenPendukungType === 'FILE'">
+                  <div
+                    v-if="existingFiles.pendukung && !form.dokumenPendukungFile"
+                    class="file-chip"
+                    :class="{ 'file-chip--removed': removeFlags.dokumenPendukung }"
+                  >
+                    <div class="file-chip-info">
+                      <span class="file-chip-badge">Tersimpan</span>
+                      <span class="file-chip-name">
+                        {{ formatStoredFilename(existingFiles.pendukung) }}
+                      </span>
+                    </div>
+                    <div class="file-chip-actions">
+                      <button
+                        v-if="!removeFlags.dokumenPendukung"
+                        type="button"
+                        class="chip-btn chip-btn--link"
+                        :disabled="isSubmitting || openingFileField === 'pendukung'"
+                        @click="openExistingFile('pendukung')"
+                      >
+                        {{ openingFileField === 'pendukung' ? 'Membuka...' : 'Lihat' }}
+                      </button>
+                      <button
+                        type="button"
+                        class="chip-btn"
+                        :class="removeFlags.dokumenPendukung ? 'chip-btn--link' : 'chip-btn--danger'"
+                        :disabled="isSubmitting"
+                        @click="toggleRemoveExistingFile('pendukung')"
+                      >
+                        {{ removeFlags.dokumenPendukung ? 'Batalkan Hapus' : 'Hapus' }}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div v-if="form.dokumenPendukungFile" class="file-chip file-chip--new">
+                    <div class="file-chip-info">
+                      <span class="file-chip-badge file-chip-badge--new">File Baru</span>
+                      <span class="file-chip-name">
+                        {{ form.dokumenPendukungFile.name }} ({{ formatFileSize(form.dokumenPendukungFile.size) }})
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      class="chip-btn chip-btn--danger"
+                      :disabled="isSubmitting"
+                      @click="clearSelectedFile('pendukung')"
+                    >
+                      Batal Pilih
+                    </button>
+                  </div>
+
+                  <input
+                    ref="pendukungInputRef"
+                    type="file"
+                    class="file-input"
+                    :accept="GENERAL_ACCEPT"
+                    :disabled="isSubmitting"
+                    @change="handleFileChange('pendukung', $event)"
+                  />
+
+                  <span class="field-hint">
+                    Mendukung PDF, gambar (JPG/PNG/WEBP), Word, atau Excel · Maksimal {{ MAX_FILE_SIZE_MB }} MB
+                  </span>
+                </template>
+
+                <template v-else>
+                  <input
+                    v-model="form.dokumenPendukung"
+                    type="url"
+                    placeholder="https://drive.google.com/..."
+                    :disabled="isSubmitting"
+                  />
+                  <span class="field-hint">
+                    Masukkan URL link Google Drive, folder foto, atau laporan eksternal (http:// atau https://).
+                  </span>
+                </template>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -311,11 +892,7 @@ function handleClose() {
             class="btn-primary"
             :disabled="isSubmitting"
           >
-            {{
-              isSubmitting
-                ? 'Menyimpan...'
-                : 'Simpan'
-            }}
+            {{ isSubmitting ? 'Menyimpan...' : 'Simpan' }}
           </button>
         </div>
       </form>
@@ -340,7 +917,7 @@ function handleClose() {
 
 .monitoring-modal {
   width: 100%;
-  max-width: 680px;
+  max-width: 760px;
   max-height: calc(100vh - 48px);
   margin: 0 auto;
   background: var(--color-surface, #ffffff);
@@ -442,17 +1019,38 @@ function handleClose() {
   background: #94a3b8;
 }
 
+.form-section {
+  padding-bottom: 20px;
+  margin-bottom: 20px;
+  border-bottom: 1px dashed var(--color-border, #e2e8f0);
+}
+
+.form-section--last {
+  padding-bottom: 0;
+  margin-bottom: 0;
+  border-bottom: none;
+}
+
+.section-title {
+  margin: 0 0 14px;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-primary-700, #0d68ad);
+}
+
 .form-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 18px 18px;
+  gap: 16px 18px;
 }
 
 .field {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 7px;
 }
 
 .field--full {
@@ -471,17 +1069,22 @@ function handleClose() {
   margin-left: 2px;
 }
 
-.optional {
-  font-weight: 400;
+.field-hint {
+  font-size: 12px;
+  line-height: 1.4;
   color: var(--color-ink-500, #64748b);
 }
 
-.field input,
+.field-hint strong {
+  color: var(--color-ink-900, #172b4d);
+}
+
+.field input:not([type='file']),
 .field select,
 .field textarea {
   width: 100%;
   box-sizing: border-box;
-  padding: 12px 13px;
+  padding: 11px 13px;
   border: 1px solid var(--color-border, #d7dee8);
   border-radius: 9px;
   background: #ffffff;
@@ -498,7 +1101,7 @@ function handleClose() {
   color: #94a3b8;
 }
 
-.field input:focus,
+.field input:not([type='file']):focus,
 .field select:focus,
 .field textarea:focus {
   border-color: var(--color-primary-600, #147dcc);
@@ -506,7 +1109,7 @@ function handleClose() {
 }
 
 .field textarea {
-  min-height: 84px;
+  min-height: 82px;
   resize: vertical;
 }
 
@@ -515,6 +1118,160 @@ function handleClose() {
 .field textarea:disabled {
   background: #f8fafc;
   color: #64748b;
+  cursor: not-allowed;
+}
+
+.file-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 9px 11px;
+  border: 1px dashed var(--color-border, #cbd5e1);
+  border-radius: 9px;
+  background: #f8fafc;
+  color: var(--color-ink-700, #334155);
+  font-size: 13px;
+  cursor: pointer;
+  transition: border-color 0.2s ease, background 0.2s ease;
+}
+
+.file-input:hover:not(:disabled) {
+  border-color: var(--color-primary-600, #147dcc);
+  background: #f0f9ff;
+}
+
+.file-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border: 1px solid #dbeafe;
+  border-radius: 9px;
+  background: #f8fafc;
+}
+
+.file-chip--new {
+  border-color: #bbf7d0;
+  background: #f0fdf4;
+}
+
+.file-chip--removed {
+  border-color: #fecaca;
+  background: #fef2f2;
+}
+
+.file-chip--removed .file-chip-name {
+  text-decoration: line-through;
+  color: #991b1b;
+}
+
+.file-chip-info {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.file-chip-badge {
+  flex: 0 0 auto;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.file-chip-badge--new {
+  background: #dcfce7;
+  color: #166534;
+}
+
+.file-chip-name {
+  font-size: 13px;
+  color: var(--color-ink-900, #172b4d);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.file-chip-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.chip-btn {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.chip-btn--link {
+  color: var(--color-primary-700, #0d68ad);
+  background: #e0f2fe;
+}
+
+.chip-btn--link:hover:not(:disabled) {
+  background: #bae6fd;
+}
+
+.chip-btn--danger {
+  color: #b91c1c;
+  background: #fee2e2;
+}
+
+.chip-btn--danger:hover:not(:disabled) {
+  background: #fecaca;
+}
+
+.chip-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.pendukung-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.mode-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--color-border, #d7dee8);
+  border-radius: 9px;
+  background: #f1f5f9;
+}
+
+.mode-btn {
+  padding: 6px 12px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--color-ink-600, #475569);
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.mode-btn--active {
+  background: #ffffff;
+  color: var(--color-primary-700, #0d68ad);
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.12);
+}
+
+.mode-btn:disabled {
+  opacity: 0.6;
   cursor: not-allowed;
 }
 
@@ -627,6 +1384,10 @@ function handleClose() {
   }
   .field--full {
     grid-column: 1;
+  }
+  .file-chip {
+    flex-direction: column;
+    align-items: flex-start;
   }
   .modal-footer {
     padding: 14px 18px 16px;

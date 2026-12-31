@@ -14,12 +14,17 @@ const toast = useToast();
 
 const program = ref(null);
 const documents = ref([]);
-const ringkasan = ref({ totalDokumen: 0, totalTersedia: 0 });
+const ringkasan = ref({ totalDokumen: 0, totalTersedia: 0, totalItems: 0 });
 const isLoading = ref(true);
 const loadError = ref(false);
+const openingKey = ref('');
 
 const activeDocument = ref(null);
+const activeEditingItem = ref(null);
+const activeModalMode = ref('add-item'); // 'add-item' | 'edit-item' | 'replace-legacy'
+
 const deleteTarget = ref(null);
+const deleteDocItemTarget = ref(null);
 const deleteItemTarget = ref(null);
 
 const categories = [
@@ -58,9 +63,79 @@ const grouped = computed(() => {
 const progressPercent = computed(() => {
   if (!ringkasan.value.totalDokumen) return 0;
   return Math.round(
-    (ringkasan.value.totalTersedia / ringkasan.value.totalDokumen) * 100
+    (ringkasan.value.totalTersedia / ringkasan.value.totalDokumen) * 100,
   );
 });
+
+const totalLampiran = computed(() =>
+  documents.value.reduce((sum, doc) => {
+    const items = getDocItems(doc);
+    if (items.length > 0) return sum + items.length;
+    return sum + (doc.status === 'TERSEDIA' ? 1 : 0);
+  }, 0),
+);
+
+function getDocItems(doc) {
+  return Array.isArray(doc?.items) ? doc.items.filter(Boolean) : [];
+}
+
+function hasMultiItems(doc) {
+  return getDocItems(doc).length > 0;
+}
+
+function formatStoredFilename(filePath) {
+  if (!filePath) return 'File Lampiran';
+  const base = String(filePath).split(/[\\/]/).pop() || filePath;
+  return base.replace(/^\d+-[a-f0-9]+-/i, '') || base;
+}
+
+function getItemDisplayTitle(item) {
+  if (item?.judul && String(item.judul).trim()) {
+    return String(item.judul).trim();
+  }
+  if (item?.sourceType === 'FILE') {
+    return formatStoredFilename(item.filePath);
+  }
+  if (item?.externalUrl) {
+    try {
+      const parsed = new URL(item.externalUrl);
+      const pathText = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : '';
+      return `${parsed.hostname}${pathText}`;
+    } catch {
+      return item.externalUrl;
+    }
+  }
+  return 'Lampiran';
+}
+
+function formatShortDate(value) {
+  if (!value) return '';
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString('id-ID', {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+async function extractErrorMessage(err, fallback) {
+  if (err?.response?.data instanceof Blob) {
+    try {
+      const text = await err.response.data.text();
+      const parsed = JSON.parse(text);
+      if (parsed?.message) return parsed.message;
+    } catch {
+      // Abaikan jika bukan JSON
+    }
+  }
+  return (
+    err?.response?.data?.errors?.[0]?.message ||
+    err?.response?.data?.data?.[0]?.message ||
+    err?.response?.data?.message ||
+    fallback
+  );
+}
 
 function closeActionMenu(event) {
   event?.currentTarget?.closest('details')?.removeAttribute('open');
@@ -80,11 +155,12 @@ async function loadData() {
     ringkasan.value = documentsRes.data.data.ringkasan || {
       totalDokumen: 0,
       totalTersedia: 0,
+      totalItems: 0,
     };
   } catch (err) {
     console.error('Gagal memuat data dokumen:', err);
     loadError.value = true;
-    toast.error(err.response?.data?.message || 'Gagal memuat data dokumen');
+    toast.error(await extractErrorMessage(err, 'Gagal memuat data dokumen'));
   } finally {
     isLoading.value = false;
   }
@@ -127,11 +203,11 @@ async function addDocumentType() {
     });
 
     const category = categories.find(
-      (item) => item.value === newItem.value.kategori
+      (item) => item.value === newItem.value.kategori,
     );
 
     toast.success(
-      `Item "${namaDokumen}" berhasil ditambahkan ke kategori ${category?.label || newItem.value.kategori}`
+      `Item "${namaDokumen}" berhasil ditambahkan ke kategori ${category?.label || newItem.value.kategori}`,
     );
 
     showAddItem.value = false;
@@ -144,26 +220,69 @@ async function addDocumentType() {
     await loadData();
   } catch (err) {
     console.error('Gagal menambahkan item dokumen:', err);
-    toast.error(
-      err.response?.data?.message || 'Gagal menambahkan item dokumen'
-    );
+    toast.error(await extractErrorMessage(err, 'Gagal menambahkan item dokumen'));
   } finally {
     isAddingItem.value = false;
   }
 }
 
-function openManageModal(doc, event) {
+function openAddDocItem(doc, event) {
   closeActionMenu(event);
   activeDocument.value = doc;
+  activeEditingItem.value = null;
+  activeModalMode.value = 'add-item';
+}
+
+function openEditDocItem(doc, item) {
+  activeDocument.value = doc;
+  activeEditingItem.value = item;
+  activeModalMode.value = 'edit-item';
+}
+
+function openReplaceLegacy(doc, event) {
+  closeActionMenu(event);
+  activeDocument.value = doc;
+  activeEditingItem.value = null;
+  activeModalMode.value = 'replace-legacy';
 }
 
 function closeManageModal() {
   activeDocument.value = null;
+  activeEditingItem.value = null;
+  activeModalMode.value = 'add-item';
 }
 
 async function handleSaved() {
-  activeDocument.value = null;
+  closeManageModal();
   await loadData();
+}
+
+async function openBlobInNewTab(blobPromise, key) {
+  if (openingKey.value === key) return;
+  openingKey.value = key;
+  try {
+    const response = await blobPromise();
+    const blob = response.data instanceof Blob ? response.data : new Blob([response.data]);
+    const url = URL.createObjectURL(blob);
+    const tab = window.open(url, '_blank', 'noopener,noreferrer');
+
+    if (!tab) {
+      URL.revokeObjectURL(url);
+      toast.error(
+        'Browser memblokir tab baru. Izinkan pop-up untuk membuka dokumen.',
+      );
+      return;
+    }
+
+    setTimeout(() => URL.revokeObjectURL(url), 60_000);
+  } catch (err) {
+    console.error('Gagal membuka dokumen:', err);
+    toast.error(await extractErrorMessage(err, 'Gagal membuka dokumen'));
+  } finally {
+    if (openingKey.value === key) {
+      openingKey.value = '';
+    }
+  }
 }
 
 async function openDocumentLink(doc) {
@@ -177,24 +296,26 @@ async function openDocumentLink(doc) {
     return;
   }
 
-  try {
-    const response = await documentService.getFile(doc.id);
-    const url = URL.createObjectURL(response.data);
-    const tab = window.open(url, '_blank', 'noopener,noreferrer');
+  await openBlobInNewTab(() => documentService.getFile(doc.id), `doc-${doc.id}`);
+}
 
-    if (!tab) {
-      URL.revokeObjectURL(url);
-      toast.error(
-        'Browser memblokir tab baru. Izinkan pop-up untuk membuka dokumen.'
-      );
+async function openDocumentItem(item) {
+  if (!item) return;
+
+  if (item.sourceType === 'LINK') {
+    const rawUrl = String(item.externalUrl || '').trim();
+    if (!rawUrl || !/^https?:\/\//i.test(rawUrl)) {
+      toast.error('Link dokumen tidak valid atau belum tersedia');
       return;
     }
-
-    setTimeout(() => URL.revokeObjectURL(url), 60000);
-  } catch (err) {
-    console.error('Gagal membuka dokumen:', err);
-    toast.error(err.response?.data?.message || 'Gagal membuka dokumen');
+    window.open(rawUrl, '_blank', 'noopener,noreferrer');
+    return;
   }
+
+  await openBlobInNewTab(
+    () => documentService.getItemFile(item.id),
+    `item-${item.id}`,
+  );
 }
 
 function askDelete(doc, event) {
@@ -202,8 +323,30 @@ function askDelete(doc, event) {
   deleteTarget.value = doc;
 }
 
+function askDeleteDocItem(doc, item) {
+  deleteDocItemTarget.value = { doc, item };
+}
+
 function askDeleteItem(doc) {
   deleteItemTarget.value = doc;
+}
+
+async function confirmDeleteDocItem() {
+  if (!deleteDocItemTarget.value) return;
+
+  const { item } = deleteDocItemTarget.value;
+  const label = getItemDisplayTitle(item);
+
+  try {
+    await documentService.deleteDocumentItem(item.id);
+    toast.success(`Lampiran "${label}" berhasil dihapus`);
+    deleteDocItemTarget.value = null;
+    await loadData();
+  } catch (err) {
+    console.error('Gagal menghapus lampiran:', err);
+    toast.error(await extractErrorMessage(err, 'Gagal menghapus lampiran'));
+    deleteDocItemTarget.value = null;
+  }
 }
 
 async function confirmDeleteItem() {
@@ -221,14 +364,14 @@ async function confirmDeleteItem() {
   try {
     await documentService.deleteDocumentType(
       doc.documentType.id,
-      Number(route.params.id)
+      Number(route.params.id),
     );
     toast.success(`Item dokumen "${itemName}" berhasil dihapus dari program ini`);
     deleteItemTarget.value = null;
     await loadData();
   } catch (err) {
     console.error('Gagal menghapus item dokumen:', err);
-    toast.error(err.response?.data?.message || 'Gagal menghapus item dokumen');
+    toast.error(await extractErrorMessage(err, 'Gagal menghapus item dokumen'));
     deleteItemTarget.value = null;
   }
 }
@@ -241,13 +384,13 @@ async function confirmDelete() {
   try {
     await documentService.deleteDocument(doc.id);
     toast.success(
-      `Dokumen "${doc.documentType?.namaDokumen || 'Dokumen'}" berhasil dihapus`
+      `Dokumen "${doc.documentType?.namaDokumen || 'Dokumen'}" berhasil dihapus`,
     );
     deleteTarget.value = null;
     await loadData();
   } catch (err) {
     console.error('Gagal menghapus dokumen:', err);
-    toast.error(err.response?.data?.message || 'Gagal menghapus dokumen');
+    toast.error(await extractErrorMessage(err, 'Gagal menghapus dokumen'));
     deleteTarget.value = null;
   }
 }
@@ -272,8 +415,7 @@ onMounted(loadData);
           <div>
             <h1>Dokumen — {{ program.judulProgram }}</h1>
             <p class="page-subtitle">
-              Kelola checklist dokumen program dan tambahkan item dokumen
-              sesuai kebutuhan setiap kategori.
+              Kelola checklist dokumen program. Setiap jenis dokumen mendukung unggah banyak file maupun link eksternal.
             </p>
           </div>
         </div>
@@ -283,6 +425,9 @@ onMounted(loadData);
         <div class="progress-info">
           <span class="progress-count">
             {{ ringkasan.totalTersedia }} / {{ ringkasan.totalDokumen }} Dokumen
+            <span v-if="totalLampiran > ringkasan.totalTersedia" class="progress-sub">
+              · {{ totalLampiran }} total file/link
+            </span>
           </span>
           <span class="progress-percent">{{ progressPercent }}%</span>
         </div>
@@ -330,61 +475,155 @@ onMounted(loadData);
             v-for="doc in grouped[category.value]"
             :key="doc.id"
             class="doc-row"
+            :class="{ 'doc-row--multi': hasMultiItems(doc) }"
           >
-            <div class="doc-info">
-              <span class="doc-name">
-                {{ doc.documentType?.namaDokumen }}
-              </span>
+            <div class="doc-row-main">
+              <div class="doc-info">
+                <span class="doc-name">
+                  {{ doc.documentType?.namaDokumen }}
+                </span>
 
-              <span
-                class="doc-status"
-                :class="
-                  doc.status === 'TERSEDIA'
-                    ? 'status--ok'
-                    : 'status--missing'
-                "
-              >
-                {{ doc.status === 'TERSEDIA' ? 'Tersedia' : 'Belum Ada' }}
-              </span>
-
-              <span
-                v-if="doc.documentType?.isRequired"
-                class="required-badge"
-              >
-                Wajib
-              </span>
-            </div>
-
-            <div class="doc-actions">
-              <template v-if="doc.status === 'TERSEDIA'">
-                <button
-                  type="button"
-                  class="action-btn action-btn--primary"
-                  @click="openDocumentLink(doc)"
+                <span
+                  class="doc-status"
+                  :class="
+                    doc.status === 'TERSEDIA'
+                      ? 'status--ok'
+                      : 'status--missing'
+                  "
                 >
-                  <span aria-hidden="true">↗</span>
-                  Lihat
-                </button>
+                  {{ doc.status === 'TERSEDIA' ? 'Tersedia' : 'Belum Ada' }}
+                </span>
 
-                <template v-if="authStore.isAdmin">
-                  <details class="action-menu">
-                    <summary class="action-btn action-btn--secondary">
-                      Kelola <span aria-hidden="true">⌄</span>
-                    </summary>
-                    <div class="action-menu-panel">
-                      <button type="button" @click="openManageModal(doc, $event)">
-                        <strong>Ganti Dokumen</strong>
-                        <small>Ganti file atau link yang tersimpan</small>
-                      </button>
-                      <button type="button" class="menu-danger" @click="askDelete(doc, $event)">
-                        <strong>Hapus File</strong>
-                        <small>Hanya menghapus file dari program ini</small>
-                      </button>
-                    </div>
-                  </details>
+                <span
+                  v-if="hasMultiItems(doc)"
+                  class="item-count-pill"
+                >
+                  {{ getDocItems(doc).length }} file/link
+                </span>
+
+                <span
+                  v-if="doc.documentType?.isRequired"
+                  class="required-badge"
+                >
+                  Wajib
+                </span>
+              </div>
+
+              <div class="doc-actions">
+                <!-- Mode Multi-Dokumen (sudah memiliki DocumentItem) -->
+                <template v-if="hasMultiItems(doc)">
+                  <button
+                    v-if="authStore.isAdmin"
+                    type="button"
+                    class="action-btn action-btn--primary"
+                    @click="openAddDocItem(doc)"
+                  >
+                    ＋ Tambah File / Link
+                  </button>
+
+                  <template v-if="authStore.isAdmin">
+                    <details class="action-menu">
+                      <summary class="action-btn action-btn--secondary">
+                        Kelola <span aria-hidden="true">⌄</span>
+                      </summary>
+                      <div class="action-menu-panel">
+                        <button type="button" @click="openAddDocItem(doc, $event)">
+                          <strong>Tambah Lampiran Baru</strong>
+                          <small>Tambahkan file atau link tanpa menimpa yang lama</small>
+                        </button>
+                        <button type="button" class="menu-danger" @click="askDelete(doc, $event)">
+                          <strong>Hapus Semua Lampiran</strong>
+                          <small>Menghapus seluruh file/link pada dokumen ini</small>
+                        </button>
+                      </div>
+                    </details>
+
+                    <button
+                      v-if="doc.documentType?.programId === Number(route.params.id)"
+                      type="button"
+                      class="icon-action icon-action--danger"
+                      title="Hapus item dokumen khusus program ini"
+                      aria-label="Hapus item dokumen khusus program ini"
+                      @click="askDeleteItem(doc)"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 6h18" />
+                        <path d="M8 6V4h8v2" />
+                        <path d="M19 6l-1 14H6L5 6" />
+                        <path d="M10 11v5M14 11v5" />
+                      </svg>
+                    </button>
+                  </template>
+                </template>
+
+                <!-- Mode Single-Slot Lama yang sudah TERSEDIA -->
+                <template v-else-if="doc.status === 'TERSEDIA'">
+                  <button
+                    type="button"
+                    class="action-btn action-btn--primary"
+                    :disabled="openingKey === `doc-${doc.id}`"
+                    @click="openDocumentLink(doc)"
+                  >
+                    <span aria-hidden="true">↗</span>
+                    {{ openingKey === `doc-${doc.id}` ? 'Membuka...' : 'Lihat' }}
+                  </button>
+
+                  <template v-if="authStore.isAdmin">
+                    <details class="action-menu">
+                      <summary class="action-btn action-btn--secondary">
+                        Kelola <span aria-hidden="true">⌄</span>
+                      </summary>
+                      <div class="action-menu-panel">
+                        <button type="button" @click="openAddDocItem(doc, $event)">
+                          <strong>＋ Tambah File / Link Lain</strong>
+                          <small>Simpan lebih dari satu lampiran pada dokumen ini</small>
+                        </button>
+                        <button type="button" @click="openReplaceLegacy(doc, $event)">
+                          <strong>Ganti Dokumen</strong>
+                          <small>Ganti file atau link yang tersimpan saat ini</small>
+                        </button>
+                        <button type="button" class="menu-danger" @click="askDelete(doc, $event)">
+                          <strong>Hapus File</strong>
+                          <small>Hanya menghapus file dari program ini</small>
+                        </button>
+                      </div>
+                    </details>
+
+                    <button
+                      v-if="doc.documentType?.programId === Number(route.params.id)"
+                      type="button"
+                      class="icon-action icon-action--danger"
+                      title="Hapus item dokumen khusus program ini"
+                      aria-label="Hapus item dokumen khusus program ini"
+                      @click="askDeleteItem(doc)"
+                    >
+                      <svg viewBox="0 0 24 24" aria-hidden="true">
+                        <path d="M3 6h18" />
+                        <path d="M8 6V4h8v2" />
+                        <path d="M19 6l-1 14H6L5 6" />
+                        <path d="M10 11v5M14 11v5" />
+                      </svg>
+                    </button>
+                  </template>
+                </template>
+
+                <!-- Status BELUM ADA -->
+                <template v-else>
+                  <button
+                    v-if="authStore.isAdmin"
+                    type="button"
+                    class="action-btn action-btn--primary"
+                    @click="openAddDocItem(doc)"
+                  >
+                    ＋ Upload Dokumen
+                  </button>
+
+                  <span v-else class="text-muted">
+                    Dokumen belum tersedia
+                  </span>
 
                   <button
-                    v-if="doc.documentType?.programId === Number(route.params.id)"
+                    v-if="authStore.isAdmin && doc.documentType?.programId === Number(route.params.id)"
                     type="button"
                     class="icon-action icon-action--danger"
                     title="Hapus item dokumen khusus program ini"
@@ -399,38 +638,83 @@ onMounted(loadData);
                     </svg>
                   </button>
                 </template>
-              </template>
+              </div>
+            </div>
 
-              <template v-else>
-                <button
-                  v-if="authStore.isAdmin"
-                  type="button"
-                  class="action-btn action-btn--primary"
-                  @click="openManageModal(doc)"
-                >
-                  ＋ Upload Dokumen
-                </button>
+            <!-- Daftar Item Multi-Dokumen -->
+            <div v-if="hasMultiItems(doc)" class="doc-items-list">
+              <div
+                v-for="item in getDocItems(doc)"
+                :key="item.id"
+                class="doc-item-row"
+              >
+                <div class="doc-item-meta">
+                  <span
+                    class="item-source-badge"
+                    :class="item.sourceType === 'LINK' ? 'item-source--link' : 'item-source--file'"
+                  >
+                    {{ item.sourceType === 'LINK' ? 'Link' : 'File' }}
+                  </span>
 
-                <span v-else class="text-muted">
-                  Dokumen belum tersedia
-                </span>
+                  <div class="doc-item-text">
+                    <span class="doc-item-title" :title="getItemDisplayTitle(item)">
+                      {{ getItemDisplayTitle(item) }}
+                    </span>
+                    <span class="doc-item-sub">
+                      <template v-if="item.judul && item.sourceType === 'FILE' && item.filePath">
+                        {{ formatStoredFilename(item.filePath) }}
+                      </template>
+                      <template v-else-if="item.judul && item.sourceType === 'LINK' && item.externalUrl">
+                        {{ item.externalUrl }}
+                      </template>
+                      <template v-if="(item.judul && (item.filePath || item.externalUrl)) && formatShortDate(item.uploadedAt)">
+                        ·
+                      </template>
+                      <template v-if="formatShortDate(item.uploadedAt)">
+                        {{ formatShortDate(item.uploadedAt) }}
+                      </template>
+                      <template v-if="item.uploadedBy?.name">
+                        · {{ item.uploadedBy.name }}
+                      </template>
+                    </span>
+                  </div>
+                </div>
 
-                <button
-                  v-if="authStore.isAdmin && doc.documentType?.programId === Number(route.params.id)"
-                  type="button"
-                  class="icon-action icon-action--danger"
-                  title="Hapus item dokumen khusus program ini"
-                  aria-label="Hapus item dokumen khusus program ini"
-                  @click="askDeleteItem(doc)"
-                >
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M3 6h18" />
-                    <path d="M8 6V4h8v2" />
-                    <path d="M19 6l-1 14H6L5 6" />
-                    <path d="M10 11v5M14 11v5" />
-                  </svg>
-                </button>
-              </template>
+                <div class="doc-item-actions">
+                  <button
+                    type="button"
+                    class="item-btn item-btn--primary"
+                    :disabled="openingKey === `item-${item.id}`"
+                    @click="openDocumentItem(item)"
+                  >
+                    {{
+                      openingKey === `item-${item.id}`
+                        ? 'Membuka...'
+                        : item.sourceType === 'LINK'
+                          ? 'Buka Link ↗'
+                          : 'Lihat ↗'
+                    }}
+                  </button>
+
+                  <template v-if="authStore.isAdmin">
+                    <button
+                      type="button"
+                      class="item-btn"
+                      @click="openEditDocItem(doc, item)"
+                    >
+                      Edit
+                    </button>
+
+                    <button
+                      type="button"
+                      class="item-btn item-btn--danger"
+                      @click="askDeleteDocItem(doc, item)"
+                    >
+                      Hapus
+                    </button>
+                  </template>
+                </div>
+              </div>
             </div>
           </div>
         </div>
@@ -572,20 +856,38 @@ onMounted(loadData);
     <DocumentManageModal
       :show="!!activeDocument"
       :document="activeDocument"
+      :editing-item="activeEditingItem"
+      :mode="activeModalMode"
       :program-id="route.params.id"
       @close="closeManageModal"
       @saved="handleSaved"
     />
 
     <ConfirmDialog
-      :show="!!deleteTarget"
-      title="Hapus Dokumen"
+      :show="!!deleteDocItemTarget"
+      title="Hapus Lampiran"
       :message="
-        `Yakin ingin menghapus dokumen &quot;${
+        `Yakin ingin menghapus lampiran &quot;${
+          deleteDocItemTarget ? getItemDisplayTitle(deleteDocItemTarget.item) : ''
+        }&quot; dari dokumen &quot;${
+          deleteDocItemTarget?.doc?.documentType?.namaDokumen || 'Dokumen'
+        }&quot;?`
+      "
+      confirm-label="Ya, Hapus"
+      danger
+      @confirm="confirmDeleteDocItem"
+      @cancel="deleteDocItemTarget = null"
+    />
+
+    <ConfirmDialog
+      :show="!!deleteTarget"
+      title="Hapus Semua Lampiran Dokumen"
+      :message="
+        `Yakin ingin menghapus seluruh file/link pada dokumen &quot;${
           deleteTarget?.documentType?.namaDokumen || 'Dokumen'
         }&quot;? File akan terhapus permanen dan status checklist kembali ke Belum Ada.`
       "
-      confirm-label="Ya, Hapus"
+      confirm-label="Ya, Hapus Semua"
       danger
       @confirm="confirmDelete"
       @cancel="deleteTarget = null"
@@ -597,7 +899,7 @@ onMounted(loadData);
       :message="
         `Item &quot;${
           deleteItemTarget?.documentType?.namaDokumen || 'Dokumen'
-        }&quot; akan dihapus hanya dari program ini beserta file/checklist item tersebut. Program lain tidak berubah.`
+        }&quot; akan dihapus hanya dari program ini beserta seluruh file/checklist item tersebut. Program lain tidak berubah.`
       "
       confirm-label="Ya, Hapus Item"
       danger
@@ -705,6 +1007,12 @@ onMounted(loadData);
   color: var(--color-ink-900);
 }
 
+.progress-sub {
+  font-weight: 500;
+  font-size: var(--text-sm);
+  color: var(--color-ink-500);
+}
+
 .progress-percent {
   color: var(--color-primary-600);
 }
@@ -782,27 +1090,34 @@ onMounted(loadData);
 
 .doc-row {
   display: flex;
-  align-items: center;
-  justify-content: space-between;
+  flex-direction: column;
+  gap: var(--space-3);
   padding: var(--space-3) 0;
   border-bottom: 1px solid var(--color-border);
-  gap: var(--space-3);
-  flex-wrap: wrap;
 }
 
 .doc-row:last-child {
   border-bottom: none;
 }
 
+.doc-row-main {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+
 .doc-info {
   display: flex;
   align-items: center;
-  gap: var(--space-3);
+  gap: var(--space-2);
   flex-wrap: wrap;
 }
 
 .doc-name {
   font-size: var(--text-sm);
+  font-weight: 600;
   color: var(--color-ink-900);
 }
 
@@ -823,6 +1138,15 @@ onMounted(loadData);
   color: var(--color-ink-500);
 }
 
+.item-count-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: var(--color-primary-50, #f0f9ff);
+  color: var(--color-primary-700, #0d68ad);
+}
+
 .required-badge {
   font-size: var(--text-xs);
   font-weight: 600;
@@ -838,6 +1162,121 @@ onMounted(loadData);
   align-items: center;
   justify-content: flex-end;
   flex-wrap: wrap;
+}
+
+.doc-items-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-muted, #f8fafc);
+  border: 1px solid var(--color-border);
+}
+
+.doc-item-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 10px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-border);
+  border-radius: 9px;
+}
+
+.doc-item-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.item-source-badge {
+  flex: 0 0 auto;
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 3px 7px;
+  border-radius: 6px;
+}
+
+.item-source--file {
+  background: #f1f5f9;
+  color: #334155;
+}
+
+.item-source--link {
+  background: #eef2ff;
+  color: #3730a3;
+}
+
+.doc-item-text {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.doc-item-title {
+  font-size: var(--text-xs);
+  font-weight: 600;
+  color: var(--color-ink-900);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-item-sub {
+  font-size: 11px;
+  color: var(--color-ink-500);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-item-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.item-btn {
+  padding: 5px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 7px;
+  background: var(--color-surface);
+  color: var(--color-ink-700);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.item-btn:hover:not(:disabled) {
+  background: var(--color-ink-100);
+}
+
+.item-btn--primary {
+  border-color: var(--color-primary-200, #bae6fd);
+  background: var(--color-primary-50, #f0f9ff);
+  color: var(--color-primary-700, #0d68ad);
+}
+
+.item-btn--primary:hover:not(:disabled) {
+  background: var(--color-primary-100, #e0f2fe);
+}
+
+.item-btn--danger {
+  border-color: rgba(220, 38, 38, 0.25);
+  color: var(--color-danger-600);
+  background: rgba(220, 38, 38, 0.04);
+}
+
+.item-btn--danger:hover:not(:disabled) {
+  background: rgba(220, 38, 38, 0.12);
 }
 
 .action-btn {
@@ -861,7 +1300,7 @@ onMounted(loadData);
   color: white;
 }
 
-.action-btn--primary:hover {
+.action-btn--primary:hover:not(:disabled) {
   filter: brightness(0.96);
 }
 
@@ -897,7 +1336,7 @@ onMounted(loadData);
   right: 0;
   top: calc(100% + 7px);
   z-index: 30;
-  width: 245px;
+  width: 255px;
   padding: 6px;
   background: var(--color-surface);
   border: 1px solid var(--color-border);
@@ -1199,7 +1638,7 @@ button:disabled {
     width: 100%;
   }
 
-  .doc-row {
+  .doc-row-main {
     align-items: flex-start;
     flex-direction: column;
   }
@@ -1213,10 +1652,24 @@ button:disabled {
     justify-content: flex-start;
   }
 
+  .doc-item-row {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .doc-item-meta {
+    width: 100%;
+  }
+
+  .doc-item-actions {
+    width: 100%;
+    justify-content: flex-end;
+  }
+
   .action-menu-panel {
     left: 0;
     right: auto;
-    width: min(245px, calc(100vw - 64px));
+    width: min(255px, calc(100vw - 64px));
   }
 
   .overlay {

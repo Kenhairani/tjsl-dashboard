@@ -50,7 +50,7 @@ const KATEGORI_LABEL = {
 async function calculateStatusPengajuan(programId) {
   const lastUploaded = await prisma.document.findFirst({
     where: { programId, status: 'TERSEDIA' },
-    orderBy: { uploadedAt: 'desc' },
+    orderBy: [{ uploadedAt: 'desc' }, { updatedAt: 'desc' }],
     include: { documentType: true },
   });
 
