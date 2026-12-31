@@ -69,6 +69,13 @@ function getMonitorings(program) {
   return monitoringsByProgram.value[program.id] || [];
 }
 
+const selectedProgramUsedPeriodes = computed(() => {
+  if (!selectedProgram.value) return [];
+  return getMonitorings(selectedProgram.value)
+    .map((item) => item.periode)
+    .filter(Boolean);
+});
+
 function getSlotRecord(program, slotKey) {
   return getMonitorings(program).find((item) => item.periode === slotKey) || null;
 }
@@ -314,13 +321,18 @@ function getNextEmptySlot(program) {
   const nextSlot = SUSTAINABILITY_SLOTS.find(
     (slot) => !getSlotRecord(program, slot.key),
   );
-  return nextSlot ? nextSlot.key : 'TAHUN_1_TW_1';
+  return nextSlot ? nextSlot.key : null;
 }
 
 function openAddForm(program, periodeKey = null) {
+  const targetPeriode = periodeKey || getNextEmptySlot(program);
+  if (!targetPeriode) {
+    toast.error('Semua periode monitoring (20 triwulan / 5 tahun) untuk program ini sudah terisi.');
+    return;
+  }
   selectedProgram.value = program;
   editingItem.value = null;
-  defaultPeriode.value = periodeKey || getNextEmptySlot(program);
+  defaultPeriode.value = targetPeriode;
   showFormModal.value = true;
 }
 
@@ -517,6 +529,12 @@ onMounted(loadPrograms);
           <button
             v-if="authStore.isAdmin"
             class="btn-primary"
+            :disabled="getSustainabilityStats(program).filledCount >= TOTAL_SLOTS"
+            :title="
+              getSustainabilityStats(program).filledCount >= TOTAL_SLOTS
+                ? 'Seluruh 20 periode monitoring sudah terisi'
+                : 'Tambah data monitoring baru'
+            "
             @click="openAddForm(program)"
           >
             + Tambah Monitoring
@@ -847,6 +865,7 @@ onMounted(loadPrograms);
       :program-id="selectedProgram.id"
       :editing-item="editingItem"
       :default-periode="defaultPeriode"
+      :used-periodes="selectedProgramUsedPeriodes"
       @close="closeForm"
       @saved="handleSaved"
     />
@@ -1307,8 +1326,13 @@ onMounted(loadPrograms);
   white-space: nowrap;
 }
 
-.btn-primary:hover {
+.btn-primary:hover:not(:disabled) {
   opacity: 0.9;
+}
+
+.btn-primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
 }
 
 .monitoring-list {

@@ -143,6 +143,19 @@ const createMonitoring = asyncHandler(async (req, res) => {
     return sendError(res, 400, 'Periode monitoring tidak valid (harus Tahun ke-1 s.d. ke-5, Triwulan 1–4)');
   }
 
+  const duplicate = await prisma.monitoring.findFirst({
+    where: { programId, periode },
+    select: { id: true },
+  });
+  if (duplicate) {
+    cleanupUploadedFiles(req);
+    return sendError(
+      res,
+      409,
+      'Data monitoring untuk periode ini sudah ada. Silakan edit data pada periode tersebut.',
+    );
+  }
+
   const parsedTanggal = parseDate(req.body.tanggalMonitoring);
   if (!parsedTanggal.valid || !parsedTanggal.value) {
     cleanupUploadedFiles(req);
@@ -237,6 +250,13 @@ const createMonitoring = asyncHandler(async (req, res) => {
     });
   } catch (err) {
     cleanupUploadedFiles(req);
+    if (err.code === 'P2002') {
+      return sendError(
+        res,
+        409,
+        'Data monitoring untuk periode ini sudah ada. Silakan edit data pada periode tersebut.',
+      );
+    }
     throw err;
   }
 
@@ -278,6 +298,26 @@ const updateMonitoring = asyncHandler(async (req, res) => {
       cleanupUploadedFiles(req);
       return sendError(res, 400, 'Periode monitoring tidak valid (harus Tahun ke-1 s.d. ke-5, Triwulan 1–4)');
     }
+
+    if (periode !== existing.periode) {
+      const duplicate = await prisma.monitoring.findFirst({
+        where: {
+          programId: existing.programId,
+          periode,
+          id: { not: monitoringId },
+        },
+        select: { id: true },
+      });
+      if (duplicate) {
+        cleanupUploadedFiles(req);
+        return sendError(
+          res,
+          409,
+          'Periode tersebut sudah memiliki data monitoring. Pilih periode lain yang masih kosong.',
+        );
+      }
+    }
+
     dataToUpdate.periode = periode;
   }
 
@@ -429,6 +469,13 @@ const updateMonitoring = asyncHandler(async (req, res) => {
     });
   } catch (err) {
     cleanupUploadedFiles(req);
+    if (err.code === 'P2002') {
+      return sendError(
+        res,
+        409,
+        'Periode tersebut sudah memiliki data monitoring. Pilih periode lain yang masih kosong.',
+      );
+    }
     throw err;
   }
 
