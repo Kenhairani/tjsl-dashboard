@@ -107,10 +107,20 @@ const getProgramById = asyncHandler(async (req, res) => {
       request: true,
       impactEvaluation: true,
       signature: true,
-      documents: { include: { documentType: true }, orderBy: { documentType: { urutan: 'asc' } } },
+      documents: {
+        include: {
+          documentType: true,
+          uploadedBy: { select: { id: true, name: true } },
+          items: {
+            include: { uploadedBy: { select: { id: true, name: true } } },
+            orderBy: [{ uploadedAt: 'desc' }, { id: 'desc' }],
+          },
+        },
+        orderBy: { documentType: { urutan: 'asc' } },
+      },
       monitorings: {
         include: { petugas: { select: { id: true, name: true } } },
-        orderBy: { tanggalMonitoring: 'desc' },
+        orderBy: [{ tanggalMonitoring: 'desc' }, { createdAt: 'desc' }],
       },
       createdBy: { select: { id: true, name: true, email: true } },
     },

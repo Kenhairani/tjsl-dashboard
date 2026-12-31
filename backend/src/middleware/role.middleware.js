@@ -1,7 +1,9 @@
 const { error: sendError } = require('../utils/apiResponse');
 
 function requireRole(...allowedRoles) {
-  const normalizedAllowed = allowedRoles.map((r) => String(r).toUpperCase());
+  const normalizedAllowed = allowedRoles
+    .flat()
+    .map((r) => String(r).toUpperCase());
 
   return (req, res, next) => {
     if (!req.user) {
@@ -11,6 +13,12 @@ function requireRole(...allowedRoles) {
     const userRole = String(req.user.role || '').toUpperCase();
 
     if (!normalizedAllowed.includes(userRole)) {
+      console.log('403 ROLE DEBUG:', {
+        method: req.method,
+        url: req.originalUrl,
+        userRole,
+        normalizedAllowed,
+      });
       return sendError(res, 403, 'Anda tidak punya akses untuk aksi ini');
     }
 

@@ -35,7 +35,12 @@ const includeReportRelations = {
   impactEvaluation: true,
   signature: true,
   documents: {
-    include: { documentType: true },
+    include: {
+      documentType: true,
+      items: {
+        orderBy: [{ uploadedAt: 'desc' }, { id: 'desc' }],
+      },
+    },
     orderBy: { documentType: { urutan: 'asc' } },
   },
 };
@@ -46,8 +51,20 @@ const formatDateForExcel = (value) => {
   return Number.isNaN(date.getTime()) ? '' : date;
 };
 
+const formatDocumentItem = (item) => {
+  const prefix = item.judul ? `[${item.judul}] ` : '';
+  if (item.sourceType === 'LINK' && item.externalUrl) return `${prefix}${item.externalUrl}`;
+  if (item.sourceType === 'FILE' && item.filePath) return `${prefix}FILE: ${item.filePath}`;
+  if (item.externalUrl) return `${prefix}${item.externalUrl}`;
+  if (item.filePath) return `${prefix}FILE: ${item.filePath}`;
+  return `${prefix}TERSEDIA`;
+};
+
 const documentValue = (doc) => {
   if (!doc || doc.status !== 'TERSEDIA') return '';
+  if (Array.isArray(doc.items) && doc.items.length > 0) {
+    return doc.items.map(formatDocumentItem).join('\n');
+  }
   if (doc.externalUrl) return doc.externalUrl;
   if (doc.filePath) return `FILE: ${doc.filePath}`;
   return 'TERSEDIA';
@@ -137,8 +154,16 @@ const exportExcel = asyncHandler(async (req, res) => {
     ['Tanggal TTD', 'tanggalTtd', 18],
   ];
 
-  const documentTypes = await prisma.documentType.findMany({
+  const rawDocumentTypes = await prisma.documentType.findMany({
     orderBy: { urutan: 'asc' },
+  });
+
+  const seenDocKeys = new Set();
+  const documentTypes = rawDocumentTypes.filter((type) => {
+    const key = documentColumnKey(type.namaDokumen);
+    if (seenDocKeys.has(key)) return false;
+    seenDocKeys.add(key);
+    return true;
   });
 
   const columns = baseColumns.map(([header, key, width]) => ({ header, key, width }));
@@ -210,9 +235,21 @@ const exportExcel = asyncHandler(async (req, res) => {
       tanggalTtd: formatDateForExcel(p.signature?.tanggalTtd),
     };
 
-    const byName = new Map((p.documents || []).map((doc) => [doc.documentType.namaDokumen, doc]));
+    const byKey = new Map();
+    for (const doc of (p.documents || [])) {
+      const key = documentColumnKey(doc.documentType.namaDokumen);
+      const val = documentValue(doc);
+      if (!byKey.has(key)) {
+        byKey.set(key, val);
+      } else if (val) {
+        const prev = byKey.get(key);
+        byKey.set(key, prev ? `${prev}\n${val}` : val);
+      }
+    }
+
     for (const type of documentTypes) {
-      row[documentColumnKey(type.namaDokumen)] = documentValue(byName.get(type.namaDokumen));
+      const key = documentColumnKey(type.namaDokumen);
+      row[key] = byKey.get(key) || '';
     }
 
     sheet.addRow(row);

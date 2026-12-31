@@ -254,7 +254,7 @@ function handleSubmit() {
           </label>
           <label class="field">
             <span class="field-label">No Surat</span>
-            <input v-model="form.noSurat" type="text" :disabled="isSubmitting" placeholder="Opsional" />
+            <input v-model="form.noSurat" type="text" :disabled="isSubmitting" />
           </label>
           <label class="field">
             <span class="field-label">Jenis Program <span class="required">*</span></span>

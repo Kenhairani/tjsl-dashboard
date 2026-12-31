@@ -24,6 +24,12 @@ const {
   createProgramValidator, updateProgramValidator, idParamValidator, listQueryValidator,
 } = require('../middleware/validators/program.validator');
 
+const monitoringUpload = upload.fields([
+  { name: 'fileOutcome', maxCount: 1 },
+  { name: 'fileKeuangan', maxCount: 1 },
+  { name: 'dokumenPendukungFile', maxCount: 1 },
+]);
+
 router.use(authenticate);
 
 router.get('/', listQueryValidator, validate, getPrograms);
@@ -55,6 +61,9 @@ router.post(
 router.post(
   '/:id/monitorings',
   requireAdmin,
+  idParamValidator,
+  validate,
+  monitoringUpload,
   createMonitoringValidator,
   validate,
   createMonitoring,
