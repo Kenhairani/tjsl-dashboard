@@ -47,6 +47,12 @@ const hasCompletenessData = computed(() => (
   + Number(stats.value?.programBelumLengkap || 0)
 ) > 0);
 
+function clampPercent(value) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return 0;
+  return Math.min(100, Math.max(0, Math.round(num)));
+}
+
 function handleUnitBarClick({ label }) {
   const unit = String(label || '').trim();
   if (!unit) return;
@@ -87,36 +93,41 @@ onMounted(loadStatistics);
     <section v-else class="stats-grid">
       <template v-if="!isLoadingStats && stats">
         <article class="stat-card">
-          <div class="stat-icon green">▣</div>
-          <div>
+          <div class="stat-icon green" aria-hidden="true">▣</div>
+          <div class="stat-copy">
             <span>Total Program</span>
             <strong>{{ formatNumber(stats.totalProgram) }}</strong>
           </div>
         </article>
 
         <article class="stat-card">
-          <div class="stat-icon green">✓</div>
-          <div>
+          <div class="stat-icon green" aria-hidden="true">✓</div>
+          <div class="stat-copy">
             <span>Program Lengkap</span>
             <strong>{{ formatNumber(stats.programLengkap) }}</strong>
-            <small>{{ progressPercent }}% dari total program</small>
+            <small class="stat-note--positive">{{ progressPercent }}% dari total</small>
           </div>
         </article>
 
         <article class="stat-card">
-          <div class="stat-icon yellow">Rp</div>
-          <div>
+          <div class="stat-icon yellow" aria-hidden="true">Rp</div>
+          <div class="stat-copy">
             <span>Total Anggaran</span>
-            <strong>{{ formatCurrency(stats.totalAnggaran) }}</strong>
+            <strong
+              class="stat-value--currency"
+              :title="formatCurrency(stats.totalAnggaran)"
+            >
+              {{ formatCurrency(stats.totalAnggaran) }}
+            </strong>
           </div>
         </article>
 
         <article class="stat-card">
-          <div class="stat-icon purple">◔</div>
-          <div>
+          <div class="stat-icon purple" aria-hidden="true">◔</div>
+          <div class="stat-copy">
             <span>Penerima Manfaat</span>
             <strong>{{ formatNumber(stats.totalPenerimaManfaat) }}</strong>
-            <small>orang</small>
+            <small class="stat-note--muted">orang</small>
           </div>
         </article>
       </template>
@@ -142,15 +153,25 @@ onMounted(loadStatistics);
           class="attention-row"
           @click="goToProgramDetail(item.id)"
         >
-          <span class="attention-title">
-            <strong>{{ item.label }}</strong>
-            <small>{{ item.unit }} · {{ item.statusPengajuan }}</small>
-          </span>
+          <div class="attention-main">
+            <span class="attention-title">
+              <strong>{{ item.label }}</strong>
+              <small>{{ item.unit }} · {{ item.statusPengajuan }}</small>
+              <span class="attention-bar" aria-hidden="true">
+                <span
+                  class="attention-bar-fill"
+                  :style="{ width: `${clampPercent(item.progress)}%` }"
+                ></span>
+              </span>
+            </span>
 
-          <span class="attention-progress">
-            <span>{{ item.progress }}%</span>
-            <small>{{ item.missing }} dokumen kurang</small>
-          </span>
+            <span class="attention-progress">
+              <span class="attention-percent">{{ clampPercent(item.progress) }}%</span>
+              <small>{{ item.missing }} dokumen kurang</small>
+            </span>
+          </div>
+
+          <span class="attention-chevron" aria-hidden="true">›</span>
         </button>
       </div>
 
@@ -202,7 +223,7 @@ onMounted(loadStatistics);
             :key="`${item.label}-${index}`"
             class="summary-row"
           >
-            <div class="summary-icon" :class="`c${index % 5}`">▤</div>
+            <div class="summary-icon" :class="`c${index % 5}`" aria-hidden="true">▤</div>
 
             <div class="summary-copy">
               <strong>{{ item.label }}</strong>
@@ -259,14 +280,14 @@ onMounted(loadStatistics);
   flex-direction: column;
   gap: 20px;
   box-sizing: border-box;
-  padding-bottom: 10px;
+  padding-bottom: 12px;
 }
 
 .dashboard-header {
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 28px;
+  gap: 24px;
   padding: 4px 2px 2px;
 }
 
@@ -274,29 +295,29 @@ onMounted(loadStatistics);
   display: block;
   margin-bottom: 5px;
   color: #149267;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 800;
-  letter-spacing: .12em;
+  letter-spacing: 0.12em;
 }
 
 .dashboard-header h2 {
   margin: 0;
   color: #16202B;
-  font-size: clamp(25px, 2.2vw, 32px);
-  line-height: 1.18;
+  font-size: clamp(23px, 2.2vw, 30px);
+  line-height: 1.2;
   font-weight: 800;
-  letter-spacing: -.035em;
+  letter-spacing: -0.03em;
 }
 
 .dashboard-header p {
-  margin: 7px 0 0;
-  color: #728196;
-  font-size: 12px;
-  line-height: 1.45;
+  margin: 6px 0 0;
+  color: #66778B;
+  font-size: 13px;
+  line-height: 1.5;
 }
 
 .error-panel {
-  padding: 28px 20px;
+  padding: 32px 20px;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -306,17 +327,17 @@ onMounted(loadStatistics);
 
 .error-panel p {
   margin: 0;
-  color: #728196;
-  font-size: 13px;
+  color: #66778B;
+  font-size: 13.5px;
 }
 
 .btn-retry {
-  padding: 8px 16px;
+  padding: 9px 18px;
   border: 0;
-  border-radius: 8px;
+  border-radius: 9px;
   background: #149267;
   color: #fff;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -334,16 +355,16 @@ onMounted(loadStatistics);
 .stat-card {
   position: relative;
   min-width: 0;
-  min-height: 108px;
+  min-height: 112px;
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 18px;
+  gap: 13px;
+  padding: 16px 18px;
   box-sizing: border-box;
   background: #fff;
   border: 1px solid #e5ebf2;
   border-radius: 15px;
-  box-shadow: 0 7px 24px rgba(19, 55, 91, .055);
+  box-shadow: 0 7px 24px rgba(19, 55, 91, 0.055);
   overflow: hidden;
 }
 
@@ -355,16 +376,17 @@ onMounted(loadStatistics);
   width: 72px;
   height: 72px;
   border-radius: 50%;
-  background: rgba(44, 182, 125, .035);
+  background: rgba(44, 182, 125, 0.04);
+  pointer-events: none;
 }
 
 .stat-icon {
-  width: 48px;
-  height: 48px;
-  flex: 0 0 48px;
+  width: 44px;
+  height: 44px;
+  flex: 0 0 44px;
   display: grid;
   place-items: center;
-  border-radius: 13px;
+  border-radius: 12px;
   font-size: 17px;
   font-weight: 800;
 }
@@ -375,9 +397,9 @@ onMounted(loadStatistics);
 }
 
 .stat-icon.yellow {
-  color: #e8a500;
+  color: #d99700;
   background: #fff4d9;
-  font-size: 11px;
+  font-size: 14px;
 }
 
 .stat-icon.purple {
@@ -385,31 +407,53 @@ onMounted(loadStatistics);
   background: #E7F6EF;
 }
 
+.stat-copy {
+  min-width: 0;
+  flex: 1;
+}
+
 .stat-card span {
   display: block;
-  color: #8290a0;
-  font-size: 10px;
+  color: #6E7E90;
+  font-size: 12px;
   font-weight: 600;
+  line-height: 1.3;
 }
 
 .stat-card strong {
   display: block;
   margin-top: 4px;
   color: #16202B;
-  font-size: 22px;
-  line-height: 1.15;
+  font-size: clamp(19px, 1.65vw, 24px);
+  line-height: 1.2;
   font-weight: 800;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
+.stat-card strong.stat-value--currency {
+  font-size: clamp(14.5px, 1.2vw, 19px);
+  white-space: normal;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  line-height: 1.28;
+}
+
 .stat-card small {
   display: block;
   margin-top: 4px;
-  color: #16a96d;
-  font-size: 8px;
+  font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.3;
+}
+
+.stat-note--positive {
+  color: #149267;
+}
+
+.stat-note--muted {
+  color: #7A8999;
 }
 
 .skeleton {
@@ -432,17 +476,16 @@ onMounted(loadStatistics);
   background: #fff;
   border: 1px solid #e3eaf2;
   border-radius: 15px;
-  box-shadow: 0 7px 24px rgba(19, 55, 91, .05);
+  box-shadow: 0 7px 24px rgba(19, 55, 91, 0.05);
   overflow: hidden;
 }
 
 .panel-head {
-  min-height: 76px;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
   gap: 16px;
-  padding: 17px 20px 14px;
+  padding: 16px 20px 14px;
   box-sizing: border-box;
   background: linear-gradient(180deg, #fff 0%, #fbfdff 100%);
   border-bottom: 1px solid #edf2f6;
@@ -455,25 +498,25 @@ onMounted(loadStatistics);
 .panel-head h3 {
   margin: 0;
   color: #263D34;
-  font-size: 14px;
+  font-size: 15.5px;
   line-height: 1.3;
   font-weight: 800;
 }
 
 .panel-head p {
   margin: 4px 0 0;
-  color: #8190a2;
-  font-size: 10px;
-  line-height: 1.4;
+  color: #6F7F92;
+  font-size: 12px;
+  line-height: 1.45;
 }
 
 .panel-kicker {
   display: block;
-  margin-bottom: 5px;
+  margin-bottom: 4px;
   color: #149267;
-  font-size: 8px;
+  font-size: 10.5px;
   font-weight: 800;
-  letter-spacing: .12em;
+  letter-spacing: 0.1em;
 }
 
 .attention-list {
@@ -485,25 +528,38 @@ onMounted(loadStatistics);
   width: 100%;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 120px;
+  grid-template-columns: minmax(0, 1fr) 16px;
   align-items: center;
-  gap: 22px;
-  padding: 14px 20px;
+  gap: 14px;
+  padding: 15px 20px;
   box-sizing: border-box;
   border: 0;
   border-top: 1px solid #edf2f6;
   background: transparent;
   text-align: left;
   cursor: pointer;
-  transition: background .15s ease;
+  transition: background 0.15s ease;
 }
 
 .attention-row:hover {
-  background: #f8fcfa;
+  background: #f6fbf8;
+}
+
+.attention-row:hover .attention-chevron {
+  color: #149267;
+  transform: translateX(2px);
 }
 
 .attention-row:first-child {
   border-top: 0;
+}
+
+.attention-main {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 136px;
+  align-items: center;
+  gap: 20px;
 }
 
 .attention-title {
@@ -515,43 +571,70 @@ onMounted(loadStatistics);
 
 .attention-title strong {
   color: #16202B;
-  font-size: 11px;
-  line-height: 1.45;
+  font-size: 13px;
+  line-height: 1.4;
   font-weight: 700;
   overflow-wrap: anywhere;
 }
 
 .attention-title small {
-  color: #8290a0;
-  font-size: 9px;
+  color: #6E7E90;
+  font-size: 11.5px;
   line-height: 1.35;
   overflow-wrap: anywhere;
+}
+
+.attention-bar {
+  display: block;
+  width: 100%;
+  max-width: 340px;
+  height: 5px;
+  margin-top: 4px;
+  border-radius: 999px;
+  background: #e9f0ec;
+  overflow: hidden;
+}
+
+.attention-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #19b878, #149267);
+  transition: width 0.25s ease;
 }
 
 .attention-progress {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 4px;
+  gap: 3px;
   text-align: right;
 }
 
-.attention-progress span {
+.attention-percent {
   color: #149267;
   font-size: 16px;
-  line-height: 1.1;
+  line-height: 1.15;
   font-weight: 800;
 }
 
 .attention-progress small {
-  max-width: 120px;
-  color: #8290a0;
-  font-size: 8px;
-  line-height: 1.35;
+  color: #6E7E90;
+  font-size: 11.5px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+
+.attention-chevron {
+  color: #9aa7b4;
+  font-size: 20px;
+  line-height: 1;
+  text-align: right;
+  transition: color 0.15s ease, transform 0.15s ease;
 }
 
 .attention-empty {
-  min-height: 80px;
+  min-height: 92px;
 }
 
 .unit-section {
@@ -564,8 +647,11 @@ onMounted(loadStatistics);
 
 .unit-chart {
   height: 310px;
-  padding: 10px 18px 18px;
+  padding: 12px 18px 18px;
   box-sizing: border-box;
+  min-width: 0;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
 }
 
 .unit-chart :deep(.chart-card) {
@@ -586,7 +672,7 @@ onMounted(loadStatistics);
 
 .bottom-grid {
   display: grid;
-  grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr);
+  grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.05fr);
   gap: 20px;
 }
 
@@ -596,7 +682,7 @@ onMounted(loadStatistics);
 }
 
 .summary-list {
-  padding: 7px 20px;
+  padding: 6px 20px;
 }
 
 .summary-row {
@@ -604,7 +690,9 @@ onMounted(loadStatistics);
   display: grid;
   grid-template-columns: 38px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
+  padding: 8px 0;
+  box-sizing: border-box;
   border-bottom: 1px solid #edf2f6;
 }
 
@@ -613,8 +701,8 @@ onMounted(loadStatistics);
 }
 
 .summary-icon {
-  width: 34px;
-  height: 34px;
+  width: 36px;
+  height: 36px;
   display: grid;
   place-items: center;
   border-radius: 10px;
@@ -632,7 +720,7 @@ onMounted(loadStatistics);
 }
 
 .summary-icon.c2 {
-  color: #e6a100;
+  color: #d99700;
   background: #fff4d9;
 }
 
@@ -652,42 +740,43 @@ onMounted(loadStatistics);
 
 .summary-copy strong {
   display: block;
-  color: #3D4A58;
-  font-size: 11px;
-  line-height: 1.3;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  color: #2F3E4D;
+  font-size: 13px;
+  line-height: 1.35;
+  overflow-wrap: break-word;
 }
 
 .summary-copy span {
   display: block;
-  margin-top: 3px;
-  color: #97a2ae;
-  font-size: 9px;
+  margin-top: 2px;
+  color: #7D8B99;
+  font-size: 11.5px;
 }
 
 .summary-total {
   text-align: right;
+  flex-shrink: 0;
 }
 
 .summary-total strong {
   display: block;
   color: #263D34;
-  font-size: 13px;
+  font-size: 15px;
+  line-height: 1.2;
 }
 
 .summary-total span {
   display: block;
   margin-top: 2px;
-  color: #98a3ae;
-  font-size: 8px;
+  color: #7D8B99;
+  font-size: 11px;
 }
 
 .chart-box {
-  height: 245px;
-  padding: 8px 18px 16px;
+  height: 255px;
+  padding: 10px 18px 18px;
   box-sizing: border-box;
+  min-width: 0;
 }
 
 .chart-box :deep(.chart-card) {
@@ -703,7 +792,7 @@ onMounted(loadStatistics);
 }
 
 .chart-box :deep(.chart-wrapper) {
-  height: 225px;
+  height: 228px;
 }
 
 .empty {
@@ -712,15 +801,19 @@ onMounted(loadStatistics);
   place-items: center;
   padding: 20px;
   box-sizing: border-box;
-  color: #9ca8b4;
-  font-size: 10px;
-  line-height: 1.4;
+  color: #7F8D9B;
+  font-size: 12.5px;
+  line-height: 1.45;
   text-align: center;
 }
 
 @media (max-width: 1200px) {
   .stats-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stat-card strong.stat-value--currency {
+    font-size: clamp(16px, 2vw, 21px);
   }
 }
 
@@ -731,71 +824,131 @@ onMounted(loadStatistics);
 }
 
 @media (max-width: 760px) {
+  .dashboard-page {
+    gap: 16px;
+  }
+
   .dashboard-header {
     align-items: stretch;
     flex-direction: column;
-    gap: 13px;
-  }
-
-  .attention-row {
-    grid-template-columns: minmax(0, 1fr) 90px;
-    gap: 12px;
-    padding-left: 14px;
-    padding-right: 14px;
-  }
-
-  .attention-progress small {
-    max-width: 90px;
-  }
-}
-
-@media (max-width: 520px) {
-  .dashboard-page {
-    gap: 14px;
-  }
-
-  .stats-grid {
-    grid-template-columns: 1fr;
-    gap: 12px;
-  }
-
-  .dashboard-header h2 {
-    font-size: 23px;
-  }
-
-  .attention-row {
-    grid-template-columns: 1fr;
-  }
-
-  .attention-progress {
-    align-items: flex-start;
-    text-align: left;
-  }
-
-  .attention-progress small {
-    max-width: none;
+    gap: 10px;
   }
 
   .panel-head {
-    padding-left: 14px;
-    padding-right: 14px;
+    padding: 14px 16px 12px;
+  }
+
+  .attention-row {
+    padding: 13px 16px;
+    gap: 10px;
+  }
+
+  .attention-main {
+    grid-template-columns: minmax(0, 1fr) 118px;
+    gap: 14px;
   }
 
   .summary-list {
-    padding-left: 14px;
-    padding-right: 14px;
+    padding: 4px 16px;
+  }
+}
+
+@media (max-width: 560px) {
+  .stats-grid {
+    gap: 10px;
+  }
+
+  .stat-card {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 10px;
+    min-height: 118px;
+    padding: 13px 14px;
+  }
+
+  .stat-icon {
+    width: 38px;
+    height: 38px;
+    flex: 0 0 38px;
+    border-radius: 10px;
+    font-size: 15px;
+  }
+
+  .stat-icon.yellow {
+    font-size: 13px;
+  }
+
+  .stat-copy {
+    width: 100%;
+  }
+
+  .stat-card strong {
+    font-size: 20px;
+  }
+
+  .stat-card strong.stat-value--currency {
+    font-size: clamp(13.5px, 3.8vw, 16px);
+    overflow-wrap: anywhere;
+  }
+
+  .dashboard-header h2 {
+    font-size: 22px;
+  }
+
+  .attention-main {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .attention-bar {
+    max-width: none;
+  }
+
+  .attention-progress {
+    flex-direction: row;
+    align-items: baseline;
+    justify-content: space-between;
+    text-align: left;
+  }
+
+  .attention-percent {
+    font-size: 14.5px;
   }
 
   .unit-panel {
-    min-height: 330px;
+    min-height: 315px;
   }
 
   .unit-chart {
-    height: 285px;
+    height: 270px;
+    padding: 10px 12px 14px;
   }
 
   .unit-chart :deep(.chart-wrapper) {
-    height: 255px;
+    height: 244px;
+  }
+
+  .chart-box {
+    height: 240px;
+    padding: 10px 12px 16px;
+  }
+
+  .chart-box :deep(.chart-wrapper) {
+    height: 214px;
+  }
+}
+
+@media (max-width: 340px) {
+  .stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .stat-card {
+    flex-direction: row;
+    align-items: center;
+    min-height: auto;
   }
 }
 </style>
